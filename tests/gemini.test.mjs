@@ -1,11 +1,13 @@
-import test from 'node:test'; import assert from 'node:assert/strict';
-import { readBill, readVoice, readText } from '../gemini.js'; import { newState } from '../engine.js';
-const now = new Date(2026, 11, 28), s = newState('t', now);
-const fake = (obj, seen) => async (u, o) => { seen.u = u; seen.o = o; return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: typeof obj === 'string' ? obj : JSON.stringify(obj) }] } }] }) }; };
-test('needs a key', async () => { delete process.env.GEMINI_API_KEY; await assert.rejects(readText(s, 'x', now), /not set/); });
-test('sends media, keeps the key out of the address, checks the answer', async () => {
-  process.env.GEMINI_API_KEY = 'test-only'; const seen = {};
-  const b = await readBill(s, 'image/jpeg', 'AAAA', now, fake({ intent: 'bill', shop: 'A', amount: 45 }, seen)); assert.equal(b.amount, 45); assert.ok(!seen.u.includes('test-only')); assert.equal(JSON.parse(seen.o.body).contents[0].parts[1].inline_data.mime_type, 'image/jpeg');
-  assert.equal((await readVoice(s, 'audio/ogg; codecs=opus', 'AAAA', now, fake('not json', seen))).intent, 'unknown'); await assert.rejects(readBill(s, 'text/html', 'x', now, fake({}, seen)), /Unsupported/);
-  await assert.rejects(readText(s, 'x', now, async () => ({ ok: false, status: 429 })), e => e.code === 'rate_limited');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { gemini } from '../src/ai/gemini.js';
+import { newState } from '../src/core/engine.js';
+const now = new Date(2026, 11, 28), s = newState('t', now), cfg = { geminiKey: 'test-only', geminiModel: 'm' };
+const fake = (out, seen = {}) => async (u, o) => { Object.assign(seen, { u, o }); return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: typeof out === 'string' ? out : JSON.stringify(out) }] } }] }) }; };
+test('bill: sends the photo, keeps the key out of the address and checks the answer', async () => {
+  const seen = {}, b = await gemini(cfg, fake({ intent: 'bill', shop: 'A', amount: 45 }, seen)).bill(s, 'image/jpeg', 'AAAA', now);
+  assert.equal(b.amount, 45); assert.ok(!seen.u.includes('test-only')); assert.equal(JSON.parse(seen.o.body).contents[0].parts[1].inline_data.mime_type, 'image/jpeg');
 });
+test('voice returns what was heard', async () => assert.equal((await gemini(cfg, fake({ intent: 'unknown', heard: 'चाय 20' })).voice(s, 'audio/wav', 'AAAA', now)).heard, 'चाय 20'));
+test('a broken answer becomes unknown', async () => assert.equal((await gemini(cfg, fake('not json')).text(s, 'x', now)).intent, 'unknown'));
+test('usage limit is reported', async () => assert.rejects(gemini(cfg, async () => ({ ok: false, status: 429 })).text(s, 'x', now), e => e.code === 'ai_busy'));

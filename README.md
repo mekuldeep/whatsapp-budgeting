@@ -1,57 +1,53 @@
-# Hisaab: WhatsApp expense and budget assistant (MVP)
+# Hisaab: WhatsApp expense and budget assistant
 
 Track spending and manage budgets by sending a message in English, Hindi or Hinglish. "Hisaab" is a placeholder name.
 
-This is the practice version: a web chat that works like the planned WhatsApp bot. It is not connected to WhatsApp yet.
+This is the MVP: a web chat that works like the planned WhatsApp bot, with a server and a database. It is not connected to WhatsApp yet.
 
-## What works
+## What it does
 
-- Add expenses by text: `coffee 120`, `chai pe 50 rupaye kharch hue`, `चाय पर 20 रुपये`
-- Ask for a summary: today, this week, last week, this month or last month
-- Create budgets: `Create a Coffee budget of ₹1,000` (it asks if the amount is missing)
-- Month-end summary and Transfer budget, by button or message
-- Undo and correct entries
-- Dashboard opened from a private link that expires after 15 minutes
+- Adds expenses from text, a voice note or a bill photo
+- Gives summaries for today, this week, last week, this month or last month
+- Creates budgets and savings goals, and asks for the amount if it is missing
+- Shows a month-end summary with a **Transfer budget** button
+- Undoes and corrects entries
+- Opens a dashboard from a private link that expires after 15 minutes
 
 Transfer budget changes budget amounts only. No real money moves.
 
 ## Run it
 
-You need Node.js 22 or later and Python 3. There is nothing to install.
+You need Node.js 22 or later.
 
 ```
+npm install
 npm start
 ```
 
-Then open http://localhost:8123.
+Open http://localhost:8123. Without any settings, data is kept in `./data` on your computer, and text messages, budgets and the dashboard all work.
 
-When run this way, data stays in your browser, and voice notes, bill photos and unclear messages are not available. They need the server described under "Not built yet".
+**To turn on voice notes and bill photos,** copy `.env.example` to `.env`, add your Gemini key, and start again. On Gemini's free tier, use test data only, because Google can use that data to improve its products.
 
 ## Test it
 
 ```
-npm test
+npm test          # message, database, API and AI tests
+npm run test:ui   # screens in Chrome; needs Playwright for Python
 ```
 
-`tests/ui.test.py` checks the screens in Chrome. It needs Playwright for Python, and the app must be running.
+## Put it online
 
-## Files
+Any host that runs Node.js works, with any Postgres database. Set these on the host, never in the code:
 
-| File | Purpose |
+| Setting | Value |
 | --- | --- |
-| `index.html` | Chat and dashboard |
-| `engine.js` | Reads messages, does all budget maths and writes replies |
-| `gemini.js` | Server-only Gemini connection for voice, bills and unclear text; not yet tested with a real key |
-| `tests/` | Automated tests |
+| `NODE_ENV` | `production` |
+| `DATABASE_URL` | Your Postgres address |
+| `APP_ACCESS_CODE` | A code of 8 or more characters that testers type to start |
+| `GEMINI_API_KEY` | Your Gemini key |
 
-Totals always come from saved records, never from the AI.
+Run `npm run migrate` once to create the tables, then `npm start`. The host must serve the site over HTTPS, which sign-in and the microphone need.
 
-## Not built yet
+GitHub Pages cannot run this version, because it has no server.
 
-- Server and database, so that voice, bills and accounts work online
-- WhatsApp connection and automatic accounts from a WhatsApp number
-- Payments
-
-## Keys
-
-Never commit API keys. Copy `.env.example` to `.env` and put the key there. `.env` is ignored by Git.
+See [docs/architecture.md](docs/architecture.md) for how the parts fit together.

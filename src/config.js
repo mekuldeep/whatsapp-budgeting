@@ -1,0 +1,17 @@
+// Dates in budgets are Indian dates, wherever the server runs.
+process.env.TZ = 'Asia/Kolkata';
+try { process.loadEnvFile?.('.env'); } catch { /* no .env file: use the real environment */ }
+
+const production = process.env.NODE_ENV === 'production';
+export const config = {
+  production,
+  port: +process.env.PORT || 8123,
+  databaseUrl: process.env.DATABASE_URL || '',
+  dataDir: process.env.DATA_DIR || './data',
+  accessCode: process.env.APP_ACCESS_CODE || '',
+  aiDailyLimit: +process.env.AI_DAILY_LIMIT || 50,
+  geminiKey: process.env.GEMINI_API_KEY || '',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+};
+if (production && !config.databaseUrl) throw new Error('Set DATABASE_URL in production.');
+if (production && config.accessCode.length < 8) throw new Error('Set APP_ACCESS_CODE (8 or more characters) in production, so strangers cannot use up your AI limit.');

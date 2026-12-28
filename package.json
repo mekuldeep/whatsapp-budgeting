@@ -1,11 +1,20 @@
 {
   "name": "whatsapp-budgeting",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "start": "python3 -m http.server 8123 --bind 127.0.0.1",
-    "test": "node --test"
+    "start": "node src/start.js",
+    "dev": "node --watch src/start.js",
+    "migrate": "node src/migrate.js",
+    "test": "node --test",
+    "test:ui": "python3 tests/ui.test.py"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "pg": "^8.23.1"
   }
 }

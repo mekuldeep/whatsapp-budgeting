@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as E from '../engine.js';
+import * as E from '../src/core/engine.js';
 
 const now = new Date(2026, 11, 28, 17, 0); // Monday
 const fresh = () => { const s = E.newState('t', now); s.user.welcomed = true; return s; };
