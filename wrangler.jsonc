@@ -9,6 +9,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "build": { "command": "node scripts/build-cloudflare.mjs" },
+  "ai": { "binding": "AI" }, // used for any job that has no key below
   "assets": { "directory": "./dist" },
   "durable_objects": { "bindings": [{ "name": "ACCOUNTS", "class_name": "Account" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Account"] }],
@@ -16,5 +17,5 @@
   "vars": { "AI_DAILY_LIMIT": "50" },
   "observability": { "enabled": true }
   // Secrets are never written here. Set each once with: npx wrangler secret put NAME
-  // APP_ACCESS_CODE (needed), ANTHROPIC_API_KEY, SARVAM_API_KEY
+  // APP_ACCESS_CODE (needed), ANTHROPIC_API_KEY (bills, unclear messages), SARVAM_API_KEY (voice)
 }

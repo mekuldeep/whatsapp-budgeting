@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { claude } from '../src/ai/claude.js';
 import { sarvam } from '../src/ai/sarvam.js';
+import { cloudflareAI } from '../src/ai/cloudflare.js';
 import { createAI } from '../src/ai/index.js';
 import { newState } from '../src/core/engine.js';
 const now = new Date(2026, 11, 29), s = newState('t', now); s.budgets.push({ id: 'b1', name: 'Coffee' });
@@ -26,4 +27,12 @@ test('Sarvam: errors never carry the key', async () => assert.rejects(sarvam(cfg
 test('each job goes to the right provider', () => {
   assert.equal(createAI({}).voice, undefined); const a = createAI({ ...cfg, geminiKey: 'g', geminiModel: 'gem' }); assert.match(a.uses.voice, /Sarvam/); assert.equal(a.uses.bills, 'claude-haiku-5-5');
   const b = createAI({ sarvamKey: 'x' }); assert.ok(b.voice); assert.equal(b.bill, undefined);
+});
+test('Cloudflare AI: used only without keys, totals always confirmed, Urdu letters retried as Hindi', async () => {
+  const asked = [], answers = [{ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ intent: 'bill', shop: 'Cafe', amount: 378, day: '2026-12-28', cat: 'Food', unclear: false }) } }] }, { text: 'چائے بیس' }, { text: 'चाय बीस' }];
+  const c = cloudflareAI({ run: async (m, i) => { asked.push(i); return answers.shift(); } });
+  const b = await c.bill(s, 'image/jpeg', 'AAAA', now); assert.equal(b.amount, 378); assert.equal(b.unclear, true); assert.match(asked[0].messages[0].content[1].image_url.url, /^data:image\/jpeg;base64,AAAA$/);
+  assert.deepEqual(await c.voice(s, 'audio/wav', 'AAAA'), { heard: 'चाय बीस', heardOnly: true }); assert.equal(asked[2].language, 'hi');
+  await assert.rejects(cloudflareAI({ run: async () => { throw new Error('you have used up your daily free allocation of 10,000 neurons'); } }).text(s, 'x', now), e => e.code === 'ai_busy');
+  const both = createAI({ ...cfg, cloudflareAI: {} }); assert.equal(both.uses.bills, 'claude-haiku-5-5'); assert.match(both.uses.voice, /Sarvam/); assert.match(createAI({ cloudflareAI: {} }).uses.voice, /whisper/);
 });

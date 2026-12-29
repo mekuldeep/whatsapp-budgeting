@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 const dir = await mkdtemp(tmpdir() + '/hisaab-'), port = 8791, url = `http://127.0.0.1:${port}`, code = 'team-code-1';
-const p = spawn('npx', ['wrangler', 'dev', '--port', port, '--persist-to', dir, '--var', `APP_ACCESS_CODE:${code}`, '--var', 'ANTHROPIC_API_KEY:not-a-key', '--var', 'SARVAM_API_KEY:not-a-key', '--show-interactive-dev-session=false'], { detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' } });
+const p = spawn('npx', ['wrangler', 'dev', '--local', '--port', port, '--persist-to', dir, '--var', `APP_ACCESS_CODE:${code}`, '--var', 'ANTHROPIC_API_KEY:not-a-key', '--var', 'SARVAM_API_KEY:not-a-key', '--show-interactive-dev-session=false'], { detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' } });
 let log = ''; p.stdout.on('data', d => (log += d)); p.stderr.on('data', d => (log += d));
 const call = async (method, path, body, headers = {}) => { const r = await fetch(url + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }); return { status: r.status, set: r.headers.get('set-cookie'), headers: r.headers, ...(await r.json().catch(() => ({}))) }; };
 let n = 0; const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);

@@ -13,7 +13,7 @@ const nobody = { whoIs: async () => null }; // for visitors without a session
 export class Account extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    const ai = createAI({ claudeKey: env.ANTHROPIC_API_KEY, claudeModel: env.CLAUDE_MODEL || 'claude-haiku-5-5', sarvamKey: env.SARVAM_API_KEY, geminiKey: env.GEMINI_API_KEY, geminiModel: env.GEMINI_MODEL || 'gemini-3.5-flash-lite' });
+    const ai = createAI({ cloudflareAI: env.AI, claudeKey: env.ANTHROPIC_API_KEY, claudeModel: env.CLAUDE_MODEL || 'claude-haiku-5-5', sarvamKey: env.SARVAM_API_KEY, geminiKey: env.GEMINI_API_KEY, geminiModel: env.GEMINI_MODEL || 'gemini-3.5-flash-lite' });
     const service = createService({ store: objectStore(ctx.storage), ai, aiDailyLimit: +env.AI_DAILY_LIMIT || 50, prefix: ctx.id.toString() + '_', shift: INDIA });
     this.api = createApi({ service, accessCode: env.APP_ACCESS_CODE, production: true });
   }

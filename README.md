@@ -72,6 +72,6 @@ Every push to `server-and-database` runs the tests and, if they pass, puts the a
 
 It needs one repository secret, `CLOUDFLARE_API_TOKEN`, made in Cloudflare with the "Edit Cloudflare Workers" template and limited to the account in `wrangler.jsonc`. Add it on GitHub under Settings > Secrets and variables > Actions.
 
-The app's own secrets stay in Cloudflare, under the app's Settings > Variables and Secrets: `APP_ACCESS_CODE` (needed), `ANTHROPIC_API_KEY` (bills and unclear messages) and `SARVAM_API_KEY` (voice notes).
+The app's own secrets stay in Cloudflare, under the app's Settings > Variables and Secrets: `APP_ACCESS_CODE` (needed), `ANTHROPIC_API_KEY` (bills and unclear messages) and `SARVAM_API_KEY` (voice notes). Without the AI keys, Cloudflare's own AI does those jobs within its free daily allowance, and bill totals are always confirmed.
 
 `bash deploy.sh` does the same from your own computer and asks for any missing secrets. `npm run test:cloudflare` tries the Cloudflare version locally.
