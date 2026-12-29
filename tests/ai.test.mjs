@@ -25,7 +25,7 @@ test('Sarvam: sends the recording and budget names, returns the words', async ()
 });
 test('Sarvam: errors never carry the key', async () => assert.rejects(sarvam(cfg, reply({ error: { message: 'no' } }, 403)).voice(s, 'audio/wav', 'AAAA'), e => e.code === 'ai_failed' && !JSON.stringify(e, Object.getOwnPropertyNames(e)).includes('secret')));
 test('each job goes to the right provider', () => {
-  assert.equal(createAI({}).voice, undefined); const a = createAI({ ...cfg, geminiKey: 'g', geminiModel: 'gem' }); assert.match(a.uses.voice, /Sarvam/); assert.equal(a.uses.bills, 'claude-haiku-5-5');
+  assert.equal(createAI({}).voice, undefined); const a = createAI({ ...cfg, geminiKey: 'g', geminiModel: 'gem' }); assert.match(a.uses.voice, /Sarvam/); assert.match(a.uses.bills, /^claude-haiku-5-5, then gem$/);
   const b = createAI({ sarvamKey: 'x' }); assert.ok(b.voice); assert.equal(b.bill, undefined);
 });
 test('Cloudflare AI: used only without keys, totals always confirmed, Urdu letters retried as Hindi', async () => {
@@ -34,5 +34,14 @@ test('Cloudflare AI: used only without keys, totals always confirmed, Urdu lette
   const b = await c.bill(s, 'image/jpeg', 'AAAA', now); assert.equal(b.amount, 378); assert.equal(b.unclear, true); assert.match(asked[0].messages[0].content[1].image_url.url, /^data:image\/jpeg;base64,AAAA$/);
   assert.deepEqual(await c.voice(s, 'audio/wav', 'AAAA'), { heard: 'चाय बीस', heardOnly: true }); assert.equal(asked[2].language, 'hi');
   await assert.rejects(cloudflareAI({ run: async () => { throw new Error('you have used up your daily free allocation of 10,000 neurons'); } }).text(s, 'x', now), e => e.code === 'ai_busy');
-  const both = createAI({ ...cfg, cloudflareAI: {} }); assert.equal(both.uses.bills, 'claude-haiku-5-5'); assert.match(both.uses.voice, /Sarvam/); assert.match(createAI({ cloudflareAI: {} }).uses.voice, /whisper/);
+  const both = createAI({ ...cfg, cloudflareAI: {} }); assert.match(both.uses.bills, /^claude-haiku-5-5/); assert.match(both.uses.voice, /Sarvam/); assert.match(createAI({ cloudflareAI: {} }).uses.voice, /whisper/);
+});
+test('a failed AI is replaced by the next one, and the log never holds the message', async () => {
+  const lines = [], run = async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ intent: 'offtopic', lang: 'en' }) } }] }), real = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{}', { status: 429 });
+  try {
+    const a = createAI({ claudeKey: 'k', claudeModel: 'm', geminiKey: 'g', geminiModel: 'gem', cloudflareAI: { run } }, l => lines.push(l));
+    assert.equal((await a.text(s, 'private words', now)).intent, 'offtopic'); assert.equal(lines.length, 2); assert.match(lines[0], /^AI text: m failed/); assert.ok(!lines.join().includes('private'));
+    await assert.rejects(createAI({ geminiKey: 'g', geminiModel: 'gem' }, () => {}).text(s, 'x', now), e => e.code === 'ai_busy');
+  } finally { globalThis.fetch = real; }
 });

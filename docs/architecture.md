@@ -39,7 +39,7 @@ A message goes through the same steps wherever it comes from. The web chat uses 
 
 ## Changing the AI
 
-`src/ai/index.js` gives each job (`text`, `bill` and `voice`) to the first provider that has a key. To add a provider, add a file with the jobs it can do and list it there.
+`src/ai/index.js` has an order of providers for each job (`text`, `bill` and `voice`). Ones without a key are skipped, and if one is slow or fails the next is asked. To add a provider, add a file with the jobs it can do and put it in the order.
 
 A voice note goes to Sarvam for the words, then through the same rules as typed text. Claude is asked only if the rules cannot read it.
 
