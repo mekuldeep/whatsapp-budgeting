@@ -7,10 +7,20 @@ const fmt = t => esc(t).replace(/\*([^*\n]+)\*/g, '<b>$1</b>'), clock = d => new
 
 /* messages: each one is added once and never redrawn, so nothing jumps */
 const toEnd = smooth => { const l = $('log'); l.scrollTo({ top: l.scrollHeight, behavior: smooth && !calm.matches ? 'smooth' : 'auto' }); };
+// A new message pushes the whole chat up in one smooth movement, and your own rises out of the message box, as in WhatsApp.
+let slide = null, leaving = null; // leaving: the typing dots, taken away in the same movement as the reply arrives
 function add(n, live, from = 'bot') {
-  $('thread').append(n); if (!live) return n;
-  move(n, from === 'me' ? [{ opacity: 0, transform: 'translateY(30px) scale(.95)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 0, transform: 'translateY(8px) scale(.97)' }, { opacity: 1, transform: 'none' }], from === 'me' ? 300 : 260);
-  toEnd(true); return n;
+  const box = $('thread'), out = leaving; leaving = null;
+  if (!live) { out?.remove(); box.append(n); return n; }
+  const mark = [...box.children].findLast(x => x !== out), was = mark?.getBoundingClientRect().top; slide?.cancel(); slide = null;
+  out?.remove(); box.append(n); toEnd(); if (calm.matches) return n;
+  const up = Math.min(mark ? Math.max(0, was - mark.getBoundingClientRect().top) : n.offsetHeight, 420), ease = 'cubic-bezier(.22,1,.36,1)', me = from === 'me';
+  slide = box.animate([{ transform: `translateY(${up}px)` }, { transform: 'none' }], { duration: me ? 420 : 340, easing: ease });
+  if (me) { // from the text box to its own place on the right
+    const a = $('send').querySelector('.box').getBoundingClientRect(), b = n.getBoundingClientRect(), x = Math.max(-260, Math.min(0, a.left + 14 - b.left));
+    n.animate([{ transform: `translate(${x * .55}px, 26px) scale(.94)`, opacity: .35 }, { opacity: 1, offset: .35 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: ease });
+  } else n.animate([{ transform: 'translateY(6px) scale(.96)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: ease });
+  return n;
 }
 function bubble(html, who, at, live, extra = '') { // the first bubble of a turn gets the tail
   const d = new Date(at), k = d.toDateString(), today = new Date(); if (k !== day) { day = k; add(el(`<div class="day">${k === today.toDateString() ? 'Today' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</div>`)); last = ''; }
@@ -21,14 +31,17 @@ const icon = i => `<svg class="i"><use href="#i-${i}"/></svg>`;
 function addReply(r, at, live) {
   bubble(fmt(r.text || ''), 'bot', at, live);
   if (r.buttons) add(el(`<div class="opts">${r.buttons.map(b => `<button data-a="${esc(b.id)}">${esc(b.title)}</button>`).join('')}</div>`), live);
-  if (r.list) { const o = add(el(`<div class="opts"><button>${icon('list')}${esc(r.listTitle || 'Choose')}</button></div>`), live); o.firstChild.onclick = () => sheet(r); }
+  if (r.list) { const o = add(el(`<div class="opts"><button>${icon('list')}${esc(r.listTitle || 'Choose')}</button></div>`), live); o.dataset.ids = JSON.stringify(r.list.map(x => x.id)); o.firstChild.onclick = () => sheet(r, o); }
   if (r.link?.token) { const o = add(el(`<div class="opts"><a target="_blank" rel="noopener" href="./dashboard#${encodeURIComponent(r.link.token)}">${icon('out')}${esc(r.link.title)}</a></div>`), live); if (backend.openLink) o.firstChild.onclick = e => { e.preventDefault(); const bad = backend.openLink(r.link.token); if (bad) toast(bad); }; }
   if (r.link?.old) { const o = add(el(`<div class="opts"><button>${icon('out')}${esc(r.link.title)}</button></div>`), live); o.firstChild.onclick = () => toast('For your safety this link is not kept here. Type "dashboard" to get a new one.'); }
 }
-function sheet(r) { // a list opens from the bottom, as it does in WhatsApp
+// One answer for each question: once a choice is sent, its buttons cannot be used again.
+const lock = (o, b) => { o?.querySelectorAll('button').forEach(x => { x.disabled = true; x.classList.toggle('on', x === b); }); };
+const unlock = o => o?.querySelectorAll('button').forEach(x => { x.disabled = false; x.classList.remove('on'); });
+function sheet(r, o) { // a list opens from the bottom, as it does in WhatsApp
   const d = $('dlg'); d.className = 'sheet'; d.replaceChildren(el(`<div><h2>${esc(r.listTitle || 'Choose')}</h2><div class="in">${r.list.map(b => `<button data-id="${esc(b.id)}"><span>${esc(b.title)}<small>${esc(b.desc || '')}</small></span></button>`).join('')}</div></div>`));
-  d.onclick = async e => { const b = e.target.closest('[data-id]'); if (e.target === d) d.close(); if (!b || d.dataset.busy) return; d.dataset.busy = 1; b.classList.add('on'); await wait(calm.matches ? 0 : 200); delete d.dataset.busy; d.close(); send({ type: 'action', action: b.dataset.id, title: b.querySelector('span').firstChild.textContent }); };
-  d.addEventListener('close', () => setTimeout(() => { if (!d.open) d.className = ''; }, 300), { once: true }); d.showModal();
+  d.onclick = async e => { const b = e.target.closest('[data-id]'); if (e.target === d) d.close(); if (!b || d.dataset.busy) return; d.dataset.busy = 1; b.classList.add('on'); await wait(calm.matches ? 0 : 200); delete d.dataset.busy; d.close(); lock(o, o?.firstChild); send({ type: 'action', action: b.dataset.id, title: b.querySelector('span').firstChild.textContent }, {}, o); };
+  d.showModal(); // the class stays after closing, because removing it early flashed an empty white box
 }
 const TICK = { wait: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 8.5V12l2.5 1.5"/></svg>', sent: '<svg class="i seen" viewBox="0 0 28 24"><path d="M2 13l5 5L18 7M12 16l2 2L25 7"/></svg>', bad: '<svg class="i" viewBox="0 0 24 24"><path d="M12 5v9M12 18v.5"/></svg>' };
 function addMine(m, at, live) {
@@ -39,7 +52,7 @@ function addMine(m, at, live) {
 }
 const newId = () => [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join('');
 const presence = t => ($('presence').textContent = t);
-function send(message, show = {}) {
+function send(message, show = {}, from = null) {
   const id = newId(); $('thread').querySelector('.starters')?.remove();
   const mine = addMine({ ...message, ...show }, Date.now(), true);
   queue = queue.then(async () => {
@@ -47,9 +60,11 @@ function send(message, show = {}) {
     const go = () => api('POST', '/api/message', { id, ...message }); let out = null, bad = null;
     try { out = (await go().catch(e => { if (e.status) throw e; return wait(1500).then(go); })).replies; } catch (e) { if (e.status === 401) return location.reload(); bad = e; } // the same id makes a retry safe
     if (!calm.matches) await wait(Math.max(0, 420 - (Date.now() - from)));
-    typing.remove(); mine.mark(bad ? 'bad' : 'sent'); presence('Business account');
+    leaving = typing; mine.mark(bad ? 'bad' : 'sent'); presence('Business account');
+    if (bad) unlock(from);
     if (bad) return addReply({ text: bad.message }, Date.now(), true);
     for (const [i, r] of out.entries()) { if (i && !calm.matches) await wait(240); addReply(r, Date.now(), true); }
+    if (leaving) { leaving.remove(); leaving = null; }
   }).catch(e => { console.error(e); presence('Business account'); addReply({ text: 'That did not work. Try again.' }, Date.now(), true); });
 }
 const sendText = t => send({ type: 'text', text: t });
@@ -146,7 +161,7 @@ $('send').onsubmit = e => { e.preventDefault(); const t = $('text').value.trim()
 document.addEventListener('click', e => {
   const x = e.target.closest('[data-x]'), a = e.target.closest('[data-a]');
   if (x) x.dataset.x === '#bill' ? sampleBill() : sendText(x.dataset.x);
-  if (a) send({ type: 'action', action: a.dataset.a, title: a.textContent });
+  if (a && !a.disabled) { const o = a.closest('.opts'); lock(o, a); send({ type: 'action', action: a.dataset.a, title: a.textContent }, {}, o); }
 });
 if (backend.demo) $('attach').append(el('<button type="button" role="menuitem" data-x="#bill"><svg class="i"><use href="#i-list"/></svg>Use a sample bill</button>'));
 const STARTERS = ['coffee 120', 'Create a Food budget of ₹5,000', 'is mahine kitna kharcha hua', 'help']; // WhatsApp also shows up to four of these in a new chat
@@ -173,7 +188,9 @@ async function start() {
   me = await api('GET', '/api/me'); document.body.classList.remove('loading'); const on = me.signedIn; $('join').hidden = on; $('chat').hidden = !on; $('codeBox').hidden = !me.needsCode; $('useSample').hidden = !backend.demo;
   if (!on) return;
   last = day = ''; $('thread').replaceChildren();
-  for (const h of me.history) { addMine(h.body, h.at); h.replies.forEach(r => addReply(r, h.at)); }
+  for (const h of me.history) {
+    if (h.body.type === 'action') { const id = h.body.action, o = [...$('thread').querySelectorAll('.opts')].findLast(x => x.querySelector(`[data-a="${CSS.escape(id)}"]`) || (x.dataset.ids && JSON.parse(x.dataset.ids).includes(id))); if (o) lock(o, o.querySelector(`[data-a="${CSS.escape(id)}"]`) || o.firstChild); }
+    addMine(h.body, h.at); h.replies.forEach(r => addReply(r, h.at)); }
   if (!me.history.length) $('thread').append(el(`<div class="opts starters">${STARTERS.map(t => `<button data-x="${esc(t)}">${esc(t)}</button>`).join('')}</div>`));
   toEnd(); requestAnimationFrame(() => toEnd());
 }

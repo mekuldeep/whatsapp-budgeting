@@ -109,7 +109,7 @@ test('no budget yet: asks to create it, by button or by typing', () => {
   for (const [say, more] of [['create a new one', '5000'], ['yes', '5000'], ['haan 5000', null], ['naya banao', '5000'], ['create a budget', '5000'], ['yes create it', '5000']]) { s = fresh(); T(s, '150 food'); r = T(s, say); if (more) T(s, more); assert.equal(E.findBudget(s, 'Food')?.amount, 5000, say); assert.equal(s.entries.length, 1, say); }
 });
 test('no budget yet: saying no shows the list, and moving on is fine', () => {
-  const s = fresh(); T(s, 'Create a Party budget of 2000'); T(s, '150 food'); let r = T(s, 'no'); limits(r); assert.match(r.replies[0].text, /₹150/); const row = r.replies[0].list.find(x => x.title === 'Party'); assert.equal(row.desc, '₹2,000 left'); assert.equal(r.replies[0].list.find(x => x.title === 'Fuel').desc, 'No budget yet');
+  const s = fresh(); T(s, 'Create a Party budget of 2000'); T(s, '150 food'); let r = T(s, 'no'); limits(r); assert.match(r.replies[0].text, /₹150/); const row = r.replies[0].list.find(x => x.title === 'Party'); assert.equal(row.desc, '₹2,000 left'); assert.equal(r.replies[0].list.find(x => x.title === 'Fuel').desc, 'Tap to create this budget');
   r = E.handleAction(s, row.id, now); assert.match(txt(r), /Party[\s\S]*₹1,850 left/); T(s, 'auto 40'); T(s, 'metro 60'); assert.equal(s.entries.length, 3); r = T(s, 'summary today'); assert.match(txt(r), /₹250/);
   r = T(s, 'xyz 90'); assert.match(txt(r), /Which budget should this go in/); limits(r); r = E.handleAction(s, r.replies[0].buttons[1].id, now); T(s, 'Gifts 1000'); assert.equal(E.findBudget(s, 'Gifts').amount, 1000);
 });
@@ -191,4 +191,14 @@ test('everyday phrasings are read correctly', () => {
 test('an expense above one lakh is confirmed first', () => {
   const s = withB(); let r = T(s, 'coffee 1000000'); limits(r); assert.match(txt(r), /Is that right/); assert.equal(s.entries.length, 0); T(s, 'no'); assert.equal(s.entries.length, 0);
   T(s, 'coffee 1000000'); T(s, '120'); assert.equal(s.entries[0].amount, 120); r = T(s, 'coffee 1000000'); E.handleAction(s, r.replies[0].buttons[0].id, now); assert.equal(s.entries[1].amount, 1000000); T(s, 'coffee 100000'); assert.equal(s.entries.length, 3);
+});
+test('picking a suggested budget asks only for the amount', () => {
+  const s = withB(); T(s, 'shoes 4000'); let r = T(s, 'no'); limits(r); const row = r.replies[0].list.find(x => x.title === 'Travel'); assert.match(row.desc, /create this budget/);
+  r = E.handleAction(s, row.id, now); limits(r); assert.equal(s.entries[0].cat, 'Travel'); assert.match(txt(r), /How much do you want to budget for Travel/); r = T(s, '6000'); assert.match(txt(r), /Budget created: \*Travel\*, ₹6,000[\s\S]*₹2,000 left/); assert.equal(s.entries.length, 1);
+  T(s, 'medicine 90'); r = T(s, 'no'); r = E.handleAction(s, r.replies[0].list.find(x => x.title === 'Bills').id, now); r = E.handleAction(s, r.replies[0].buttons[0].id, now); assert.match(txt(r), /saved in Bills/); assert.ok(!E.findBudget(s, 'Bills')); assert.equal(s.entries.at(-1).cat, 'Bills');
+});
+test('a number answers "Create one?", and a misspelt question is not an expense', () => {
+  const s = withB(); T(s, 'shoes 4000'); const r = T(s, '5000'); assert.match(txt(r), /Budget created: \*Shopping\*, ₹5,000/); assert.equal(s.entries.length, 1); T(s, 'undo'); assert.ok(!E.findBudget(s, 'Shopping')); T(s, 'uber 100'); T(s, 'chai 20'); assert.equal(s.entries.length, 3);
+  for (const m of ['can i appord shoes for 4000', 'can i aford shoes for 4000 ?', 'can we affrod shoes for 4000', 'can i take shoes for 4000']) { const n = withB(), x = T(n, m); assert.equal(n.entries.length, 0, m); assert.match(txt(x), /shoes · \*₹4,000\*/, m); }
+  const n = withB(); T(n, 'can i add 300 for lunch'); assert.equal(n.entries.length, 1);
 });

@@ -27,7 +27,7 @@ async def main():
             await g.click('#photo'); await g.keyboard.press('Escape'); assert await g.locator('#attach').is_hidden()
             await g.click('#photo'); await g.click('#takePhoto'); await g.wait_for_selector('dialog [data-s]:not([disabled])'); await g.click('dialog [data-s]'); await g.wait_for_selector('dialog [data-r]:not([hidden])'); await g.wait_for_timeout(300); await g.screenshot(path='/tmp/c2.png')
             await g.click('dialog [data-r]'); await g.click('dialog [data-s]'); await g.wait_for_selector('dialog [data-r]:not([hidden])'); await g.click('dialog [data-s]'); await g.locator('#thread .bot:has-text("472.50")').nth(1).wait_for(); assert await g.evaluate("!document.querySelector('#dlg').open")
-            await say('move 500 from Food to Trip', 'Move'); await g.click('#thread button[data-a^="tok"]'); await g.wait_for_selector('#thread .bot:has-text("Moved")'); await g.click('#thread button[data-a^="tok"]'); await g.wait_for_selector('#thread .bot:has-text("no longer active")')
+            await say('move 500 from Food to Trip', 'Move'); await g.click('#thread button[data-a^="tok"]'); await g.wait_for_selector('#thread .bot:has-text("Moved")'); assert await g.locator('#thread .opts:has([data-a^="tok"]) button:not([disabled])').count() == 0
             await say('dashboard', 'private dashboard link')
             async with c.expect_page() as n: await g.click('#thread .opts a')
             d = await n.value; await d.wait_for_selector('.bw .br'); assert '#' not in d.url and 'more minutes' in await d.inner_text('#left')
@@ -39,7 +39,10 @@ async def main():
             await d.reload(); await d.wait_for_selector('.bw .br')
             x = await c.new_page(); await x.goto('http://localhost:8137/dashboard#not-a-real-link'); await x.wait_for_selector('h1:has-text("expired")')
             await say('transfer budget', 'which budget'); await g.click('#thread .opts:last-child button'); await g.wait_for_timeout(500); await g.screenshot(path='/tmp/w3.png'); await g.click('.sheet [data-id]'); await g.wait_for_selector('#thread .bot:has-text("to where")')
+            await say('shoes 400', 'Create one?'); await g.click('#thread .opts:last-child button:has-text("No, choose")'); await g.wait_for_selector('#thread .opts:last-child button:has-text("Choose budget")'); assert await g.locator('#thread .opts:has-text("No, choose")').last.locator('button:not([disabled])').count() == 0
+            await g.click('#thread .opts:last-child button'); await g.click('.sheet [data-id*="Shopping"]'); await g.wait_for_selector('#thread .bot:has-text("How much do you want to budget for Shopping")'); assert await g.locator('#thread .opts:has-text("Choose budget")').last.locator('button:not([disabled])').count() == 0; await g.wait_for_timeout(500); await g.screenshot(path='/tmp/lk.png'); await say('3000', '₹2,600 left')
             await g.reload(); await g.wait_for_selector('#thread .bot:has-text("472.50")')
+            assert await g.locator('#thread .opts:has-text("No, choose")').last.locator('button:not([disabled])').count() == 0
             assert await g.locator('#bar button').count() == 0
             await b.close(); assert not errs, errs; print('UI checks passed')
     finally: srv.terminate()

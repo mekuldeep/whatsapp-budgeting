@@ -164,8 +164,17 @@ function chatIn(text) {
   return null;
 }
 // "can I afford a 4K headphone?", "should I buy shoes for 3000", "kya main 4000 ka headphone le sakta hu"
+const typo = (a, b) => { // letters to change to turn a into b
+  let p = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q; }
+  return p[b.length];
+};
 function affordIn(state, text, tk) {
-  const t = text.toLowerCase().replace(/\s+/g, ' ');
+  let t = text.toLowerCase().replace(/\s+/g, ' ');
+  if (/^(?:hey |hi |so |ok )?(?:can|could|should|may) (?:i|we)\b/.test(t)) { // "can i appord shoes for 4000" is a question, never an expense
+    const w = t.split(' ').find(x => /^a[a-z]{3,8}$/.test(x) && x !== 'afford' && typo(x, 'afford') <= 2);
+    if (w) { t = t.replace(w, 'afford'); tk = tk.filter(x => x.n !== w); } else if (amountOf(tk) && !/\b(?:save|add|note|record|set|create|make|move|transfer|change|increase|delete|reset|rename|see|get)\b/.test(t)) t += ' afford';
+  }
   if (!/\bafford\b|\b(?:can|could|should|may) (?:i|we) (?:still |really |also |even )?(?:buy|purchase|order|spend)\b|\b(?:le|kharid|khareed|kharch kar) (?:sakta|sakti|sakte|lu|lun|loon|loon|paunga|paungi)\b/.test(t) && !/(?:ले|खरीद|ख़रीद|खर्च कर) (?:सकता|सकती|सकते|लूँ|लूं|लू)/.test(t)) return null;
   if (/\bhow much\b|\bkitna\b|\bkitne\b|कितना|कितने/.test(t)) return null;
   // In "4K TV" the 4K is the screen, not the price.
@@ -784,6 +793,7 @@ function onText(state, text, now, source) {
     if (it.intent === 'cancel' && !(p.type === 'offer' && /^(no|nahi)$/.test(tk.map(t => t.n).join(' ')))) return wrap(execute(state, it, L, now));
     if (it.intent === 'yes' && p.type === 'transfer' && p.from && p.to && p.amount) return wrap(handleAction(state, 'tok', now));
     if (it.intent === 'yes' && p.type === 'bill' && p.e.amount > 0) return wrap(handleAction(state, 'billok', now));
+    if (p.type === 'offer' && A && bare && tk.length <= 3 && state.entries.some(e => e.id === p.entry)) return wrap({ replies: [assignNew(state, { entry: p.entry, name: p.name, amount: A }, now, L)] }); // "5000" answers "Create one?"
     if (p.type === 'offer') {
       const w = tk.map(t => t.n).join(' '), yes = it.intent === 'yes' || /^(yes|haan|ha|ok)\b/.test(w) || (it.intent !== 'budget' && /^(please )?(create|make|add|banao|bana|naya|new)\b/.test(w) && tk.length <= 5) || (it.intent === 'budget' && !it.name);
       if (yes && state.entries.some(e => e.id === p.entry)) { state.pending = { type: 'assign_new', entry: p.entry, name: p.name, amount: A }; return wrap({ replies: [A ? assignNew(state, state.pending, now, L) : askAmount(p.name, L)] }); }
@@ -842,14 +852,22 @@ function onAction(state, full, now) {
   if (k === 'transfer') return execute(state, { intent: 'transfer', month: v }, L, now);
   if (k === 'recat') {
     const names = [...new Set([...state.budgets.map(b => b.name), ...CATEGORIES])].slice(0, 9);
-    return one(say(`${mine.item} · *${rupees(mine.amount)}*\n` + pick(L, 'Move it to:', 'Ise kahan daalein?', 'इसे कहाँ डालें?'), { listTitle: pick(L, 'Choose budget', 'Budget chuniye', 'बजट चुनें'), list: [newBudgetRow('rcn~' + mine.id, L, pick(L, 'Give it a name and an amount', 'Naam aur amount dijiye', 'नाम और रकम दें')), ...names.map(n => { const b = findBudget(state, n), l = b && budgetView(state, b, monthKey(now)); return row(`rc:${n}~${mine.id}`, n, l ? shortLeft(l, L) : pick(L, 'No budget yet', 'Budget nahi hai', 'बजट नहीं है')); })] }));
+    return one(say(`${mine.item} · *${rupees(mine.amount)}*\n` + pick(L, 'Move it to:', 'Ise kahan daalein?', 'इसे कहाँ डालें?'), { listTitle: pick(L, 'Choose budget', 'Budget chuniye', 'बजट चुनें'), list: [newBudgetRow('rcn~' + mine.id, L, pick(L, 'Give it a name and an amount', 'Naam aur amount dijiye', 'नाम और रकम दें')), ...names.map(n => { const b = findBudget(state, n), l = b && budgetView(state, b, monthKey(now)); return row(`rc:${n}~${mine.id}`, n, l ? shortLeft(l, L) : pick(L, 'Tap to create this budget', 'Ye budget banane ke liye dabaiye', 'यह बजट बनाने के लिए दबाएँ')); })] }));
   }
   if (k === 'mk') { // the budget may have been made since the question was asked
     if (findBudget(state, mine.cat)) return one(say(`*${mine.cat}*\n${leftLine(state, mine.cat, now, L)}`));
     state.pending = { type: 'assign_new', entry: mine.id, name: mine.cat }; return one(askAmount(mine.cat, L));
   }
   if (k === 'rcn') { state.pending = { type: 'assign_new', entry: mine.id }; return one(askName(L)); }
-  if (k === 'rc') return execute(state, { intent: 'correct', cat: v, entry: mine.id }, L, now);
+  if (k === 'rc') {
+    if (findBudget(state, v)) return execute(state, { intent: 'correct', cat: v, entry: mine.id }, L, now);
+    // A suggested name with no budget yet: the expense goes there now, and the only thing left to ask is the amount.
+    if (!CATEGORIES.includes(v)) return stale();
+    if (!same(mine.cat, v)) saveEntry(state, { ...mine, cat: v });
+    state.learned[mine.item.toLowerCase()] = v; state.pending = { type: 'assign_new', entry: mine.id, name: v };
+    return one(say(`${same(mine.item, v) ? '' : mine.item + ' · '}*${rupees(mine.amount)}* → ${v}\n\n` + pick(L, `How much do you want to budget for ${v} each month?`, `${v} ke liye har mahine kitna budget rakhna hai?`, `${v} के लिए हर महीने कितना बजट रखना है?`), { buttons: [btn('nobud', pick(L, 'No budget now', 'Abhi budget nahi', 'अभी बजट नहीं'))] }));
+  }
+  if (k === 'nobud') { if (p?.type !== 'assign_new') return stale(); state.pending = null; return one(say(pick(L, `Okay, no budget. The expense is saved in ${p.name}.`, `Theek hai, budget nahi. Kharcha ${p.name} me save hai.`, `ठीक है, बजट नहीं। खर्च ${p.name} में सेव है।`))); }
   if (k === 'billok') { if (p?.type !== 'bill') return stale(); state.pending = null; return one(addEntries(state, [p.e], now, L, p.source || 'bill')); }
   if (k === 'delok') return p?.type === 'delete' ? one(wipeDo(state, p, now, L)) : stale();
   if (k === 'wp') return p?.type !== 'wipe' ? stale() : v === 'all' ? one(wipeAsk(state, p.mode, state.budgets.map(b => b.id), now, L)) : state.budgets.some(b => b.id === v) ? one(wipeAsk(state, p.mode, [v], now, L)) : stale();
