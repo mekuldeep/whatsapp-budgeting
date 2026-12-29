@@ -15,7 +15,7 @@ This is the MVP: a web chat that works like the planned WhatsApp bot, with a ser
 
 Transfer budget changes budget amounts only. No real money moves.
 
-Family: "add my brother 98xxxxxx10" sends an invite, and "send 50 percent to bhai" shares the last expense with them after they accept. Hisaab keeps track of who owes whom.
+Family: "add my brother 98xxxxxx10" sends an invite, and "split" or "8000 electricity bill send 4000 to bhai" shares an expense with them after they accept. Hisaab keeps track of who owes whom.
 
 ## Run it
 

@@ -1,6 +1,6 @@
 // Family members: invites, sharing an expense, notes, and who owes whom. Like the engine, this only changes one person's own books.
 // Anything meant for another person is put in state.outbox; the service delivers it, and it arrives there through receive().
-import { rupees, say, btn, row, pick, commit, same, plain, cap, newest, addEntries, findBudget, saveEntry, CATEGORIES } from './engine.js';
+import { rupees, say, btn, row, pick, commit, same, plain, cap, newest, addEntries, findBudget, saveEntry, CATEGORIES, tokens, slip, dayKey } from './engine.js';
 
 const r2 = n => Math.round(n * 100) / 100, MAX_MEMBERS = 10, INVITES_A_DAY = 5, NOTE = 200;
 const id = () => { const a = new Uint8Array(8); globalThis.crypto.getRandomValues(a); return [...a].map(x => x.toString(16).padStart(2, '0')).join(''); };
@@ -30,20 +30,43 @@ function whoIs(text) { // "my brother Rahul 98564 76548" -> { rel: 'Brother', na
   return { phone, rel, name: clean(cap(own), 24) || rel };
 }
 const SHARE = /(^| )(share|split|divide|assign|send|bhejo|bhej|baanto|baant|baato|शेयर|बाँटो|बांटो|भेजो)( |$)/;
-const DROP_ITEM = /^(share|split|divide|assign|send|bhejo|bhej|baanto|baant|baato|do|karo|kar|please|the|my|mera|meri|mere|this|that|it|last|expense|entry|of|for|with|to|and|in|on|by|percent|per|cent|pratishat|half|aadha|equal|equally|barabar|full|poora|pura|all|whole|rs|inr|rupees|rupaye|amount|share|ko|ke|ka|ki|se|saath|sath|a|an|me|mein|us|between|among|family|member|शेयर|बाँटो|बांटो|भेजो|को|के|का|की|साथ|प्रतिशत|आधा|बराबर|करो|यह|ये|रुपये|में)$/;
+const DROP_ITEM = /^(share|split|divide|assign|send|bhejo|bhej|baanto|baant|baato|do|karo|kar|please|pls|the|my|our|mera|meri|mere|this|that|it|last|expense|entry|of|for|from|out|with|to|and|then|also|in|on|by|percent|per|cent|pratishat|half|aadha|equal|equally|barabar|full|poora|pura|all|whole|rs|inr|rupees|rupaye|amount|money|paise|paisa|part|ko|ke|ka|ki|se|saath|sath|a|an|me|mein|us|between|among|family|member|got|ok|okay|yes|hey|hi|now|just|i|we|want|wanna|need|can|could|you|let|lets|s|him|her|his|them|their|yeh|शेयर|बाँटो|बांटो|भेजो|को|के|का|की|से|साथ|प्रतिशत|आधा|बराबर|करो|यह|ये|रुपये|में)$/;
 function splitNote(text) { // a note can follow "message:", "note:", "saying", or sit in quotes
   const m = text.match(/^(.*?)[\s,;.-]*(?:\b(?:with (?:a |the )?)?(?:message|msg|note|saying|say|likho|kehna)\b|संदेश|मैसेज)\s*[:\-–]?\s*["“”']?(.+?)["”']?\s*$/iu) || text.match(/^(.*?)[\s,;:-]*["“](.+?)["”]\s*$/u);
   return m && m[1].trim() ? { text: m[1].trim(), note: clean(m[2], NOTE) } : { text, note: null };
 }
+// Who it is for: the words after "to" or "with", or before "ko" or "ke saath". Small spelling mistakes are fine: "borther" is Brother.
+const near = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && slip(a, b)), RELWORDS = RELATIONS.flatMap(([n, r]) => r.split('|').filter(x => x.length >= 5).map(x => [x, n]));
+const relationLike = w => relation(w) || (w.length >= 5 ? RELWORDS.find(([x]) => slip(w, x))?.[1] : undefined);
+const NOBODY = /^(me|you|us|my|mera|mere|all|it|this|that|send|share|split|divide|assign|account|bank|savings?|budgets?|funds?|goals?|do|buy|pay|get|see|know|add|everyone|expenses?|bills?)$/;
+function target(s, w) {
+  const stop = x => /^\d/.test(x) || /^(for|of|from|as|and|on|in|by|rs|rupees|send|share|split|divide|please|pls|now|today|k)$/.test(x), my = x => /^(my|the|mera|mere|meri|apne)$/.test(x);
+  const find = a => { const f = s.family.filter(m => words(m.name).every(n => a.some(x => near(x, n))) || (m.rel && a.some(x => relationLike(x) === m.rel))); return { who: f, used: a.filter(x => relationLike(x) || f.some(m => words(m.name).some(n => near(x, n)))) }; };
+  for (let i = w.length - 1; i >= 0; i--) {
+    let a = null; if (/^(to|with)$/.test(w[i])) { a = []; for (const x of w.slice(i + 1)) { if (my(x) && !a.length) continue; if (stop(x) || a.length === 3) break; a.push(x); } }
+    else if (/^(ko|को)$/.test(w[i]) || (/^(ke|के)$/.test(w[i]) && /^(saath|sath|साथ)$/.test(w[i + 1] || ''))) a = w.slice(Math.max(0, i - 3), i);
+    if (!a?.length) continue; const m = find(a); if (m.who.length) return m; const rel = a.map(relationLike).find(Boolean); if (rel) return { who: [], rel, used: m.used };
+    const n = /^(to|with)$/.test(w[i]) ? a : a.slice(-1); if (!stop(n[0]) && !NOBODY.test(n[0]) && !GROUP.test(n.join(' '))) return { who: [], other: clean(cap(n.join(' ')), 24), used: n };
+  }
+  const m = find(w); return { who: m.who, rel: w.map(relation).find(Boolean), used: m.used };
+}
+const GUIDED = /^(?:(?:i|we|want|wanna|to|please|can|you|lets?|s|ok|okay) )*(?:split|share|divide|baanto|baant|बाँटो|बांटो|शेयर)(?: (?:it|this|that|an?|the|my|last|expense|bill|amount|money|with|family|someone|do|karo|kar|करो|option))*$/;
 function readShare(s, raw) {
-  const { text, note } = splitNote(raw), t = digits(text).toLowerCase().replace(/(\d),(?=\d{2,3}\b)/g, '$1'), w = words(t); if (!SHARE.test(w.join(' '))) return null;
-  const who = people(s, t), rel = w.map(relation).find(Boolean), strong = /(^| )(share|split|divide|baanto|baant|baato|शेयर|बाँटो|बांटो)( |$)/.test(w.join(' '));
-  const pc = t.match(/(\d{1,3}(?:\.\d+)?)\s*(?:%|percent|per cent|pratishat|प्रतिशत)/), equal = /(^| )(equal|equally|half|aadha|barabar|आधा|बराबर)( |$)/.test(w.join(' ')), full = /(^| )(full|all|whole|poora|pura|assign)( |$)/.test(w.join(' '));
-  if (!who.length && !rel && !GROUP.test(w.join(' ')) && !(strong && (pc || equal || /(^| )(expense|bill|this|it)( |$)/.test(w.join(' '))))) return null;
-  if (/(^| )from .+ to /.test(t)) return null;
-  const rest = pc ? t.replace(pc[0], ' ') : t, am = rest.match(/(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)(k)?(?![\d%])/), amount = am ? r2(+am[1] * (am[2] ? 1000 : 1)) : null;
-  const item = words(am ? rest.replace(am[0], ' ') : rest).filter(x => !DROP_ITEM.test(x) && !relation(x) && !who.some(f => personWords(f, x)) && !/^\d+$/.test(x)).join(' ');
-  return { who, rel, percent: pc ? +pc[1] : equal ? 50 : null, amount, full, item, note };
+  const { text, note } = splitNote(raw), phone = phoneIn(text), t = digits(text).replace(PHONE, ' ').toLowerCase().replace(/(\d),(?=\d{2,3}\b)/g, '$1'), w = words(t), j = w.join(' '); if (!SHARE.test(j)) return null;
+  if (GUIDED.test(j)) return { guided: true, last: /(^| )(it|this|that|last)( |$)/.test(j), note, who: [] };
+  const has = x => new RegExp(`(^| )(${x})( |$)`).test(j), pc = t.match(/(\d{1,3}(?:\.\d+)?)\s*(?:%|percent|per cent|pratishat|प्रतिशत)/), equal = has('equal|equally|half|aadha|barabar|आधा|बराबर'), full = has('full|all|whole|poora|pura|assign'), split = has('share|split|divide|baanto|baant|baato|शेयर|बाँटो|बांटो');
+  const nums = tokens(pc ? t.replace(pc[0], ' ') : t).filter(x => x.num > 0).map(x => r2(x.num)), g = target(s, w), who = phone ? s.family.filter(f => f.phone === phone) : g.who, onlyAmount = nums.length === 1 && w.every(x => /^\d/.test(x) || DROP_ITEM.test(x));
+  if (!who.length && !phone && !g.rel) {
+    if (g.other && (findBudget(s, g.other) || CATEGORIES.some(c => same(c, g.other)) || has('budgets?|funds?|goals?') || findBudget(s, (j.match(/(?:^| )from (.+?) to /) || [])[1]))) return null; // "send 500 from Food to Trip" is about budgets
+    if (!(g.other && (nums.length || pc || equal || has('expense|bill|this|it'))) && !GROUP.test(j) && !(split && (pc || equal || has('expense|bill|this|it'))) && nums.length < 2 && !onlyAmount) return null;
+  }
+  const item = w.filter(x => !DROP_ITEM.test(x) && !g.used.includes(x) && !/^\d+(k|rs|l|lakh|cr)?$/.test(x)).join(' ');
+  return { who, rel: g.rel, other: g.other, phone, percent: pc ? +pc[1] : equal ? 50 : null, nums, full, split, item, note, of: / of /.test(j) };
+}
+const old = e => SHARE.test(words(e.item).join(' ')); // saved by mistake from a message like this one
+function findItem(s, q, total) { // the newest expense with this name, spelling mistakes allowed; with a total, that amount too
+  const core = a => { const b = a.filter(x => !/^(bill|expense|payment)$/.test(x)); return b.length ? b : a; }, want = core(words(q));
+  return [...s.entries].reverse().find(e => { const have = core(words(e.item)); return !old(e) && (!total || e.amount === total) && (want.every(x => have.some(y => near(x, y))) || have.every(x => want.some(y => near(x, y)))); });
 }
 
 /* ---------- replies ---------- */
@@ -73,27 +96,41 @@ function invite(s, now, L) {
   Object.assign(f, { name: p.name, rel: p.rel || null, status: 'invited', code }); post(s, { phone: p.phone }, 'invite', { code });
   return say(pick(L, `Invite sent to *${f.name}*. I will tell you when they accept.`, `*${f.name}* ko invite bhej diya. Accept karte hi bata dunga.`, `*${f.name}* को न्योता भेज दिया। स्वीकार करते ही बता दूँगा।`));
 }
-function pickMember(s, L) { // no name was given, or two people match
-  const list = active(s); if (!list.length) { s.pending = null; const r = view(s, L); return r; }
-  return say(pick(L, 'Who do you want to share it with?', 'Kiske saath share karna hai?', 'किसके साथ साझा करना है?'), { listTitle: pick(L, 'Choose member', 'Member chuniye', 'सदस्य चुनें'), list: [...list.slice(0, 9).map(f => row('fampick:' + f.id, f.name, owes(f, L))), row('famadd', pick(L, '+ Add family member', '+ Naya member', '+ नया सदस्य'))] });
+const cur = (s, p) => s.entries.find(x => x.id === p.entry) || p.fresh || null;
+function pickMember(s, L) { // no name was given, the name is unknown, or two people match
+  const p = s.pending, list = active(s), n = p?.unknown, mine = n && s.user.name && same(n, s.user.name); if (!list.length) { s.pending = null; return view(s, L); }
+  return say((mine ? pick(L, `*${n}* is your own name. `, `*${n}* to aapka naam hai. `, `*${n}* तो आपका नाम है। `) : n ? pick(L, `*${n}* is not in your family list. `, `*${n}* aapki family list me nahi hai. `, `*${n}* आपकी परिवार सूची में नहीं है। `) : '') + pick(L, 'Who do you want to split it with?', 'Kiske saath baantna hai?', 'किसके साथ बाँटना है?'), { listTitle: pick(L, 'Choose member', 'Member chuniye', 'सदस्य चुनें'), list: [...list.slice(0, 9).map(f => row('fampick:' + f.id, f.name, owes(f, L))), row('famadd', pick(L, '+ Add family member', '+ Naya member', '+ नया सदस्य'))] });
 }
-function shareStep(s, L) {
-  const p = s.pending, e = s.entries.find(x => x.id === p.entry), f = s.family.find(x => x.id === p.with), drop = r => { s.pending = null; return r; };
-  if (!e) return drop(say(pick(L, 'There is no expense to share yet. Add one first, such as "electricity bill 5000".', 'Share karne ke liye koi kharcha nahi hai. Pehle likhiye: "bijli bill 5000".', 'साझा करने के लिए कोई खर्च नहीं है। पहले लिखें: "बिजली बिल 5000"।')));
+function pickExpense(s, L) {
+  const p = s.pending, list = [...s.entries].reverse().filter(e => !old(e) && (!p.amount || e.amount >= p.amount)).slice(0, 9); p.ask = 'exp';
+  if (!list.length) { p.ask = 'new'; return say((p.amount ? pick(L, `Which expense is this ${rupees(p.amount)} for? `, `Ye ${rupees(p.amount)} kis kharche ka hai? `, `यह ${rupees(p.amount)} किस खर्च का है? `) : '') + pick(L, 'Type its name and total, such as "electricity bill 8000".', 'Naam aur total likhiye, jaise "bijli bill 8000".', 'नाम और कुल रकम लिखें, जैसे "बिजली बिल 8000"।'), { buttons: [later(L)] }); }
+  return say(p.amount ? pick(L, `Which expense is this ${rupees(p.amount)} for?`, `Ye ${rupees(p.amount)} kis kharche ka hai?`, `यह ${rupees(p.amount)} किस खर्च का है?`) : pick(L, 'Which expense do you want to split?', 'Kaunsa kharcha baantna hai?', 'कौन सा खर्च बाँटना है?'),
+    { listTitle: pick(L, 'Choose expense', 'Kharcha chuniye', 'खर्च चुनें'), list: [...list.map(e => row('famexp:' + e.id, cap(e.item), `${rupees(e.amount)} · ${e.cat}`)), row('famnew', pick(L, '+ New expense', '+ Naya kharcha', '+ नया खर्च'))] });
+}
+const askTotal = (s, L) => { const p = s.pending; p.ask = 'total'; return say(pick(L, `I can't find an expense called ${p.item}. What was the total?`, `${p.item} naam ka kharcha nahi mila. Total kitna tha?`, `${p.item} नाम का खर्च नहीं मिला। कुल कितना था?`), { buttons: [btn('famother', pick(L, 'Another expense', 'Doosra kharcha', 'दूसरा खर्च')), later(L)] }); };
+const parts = (e, amount, f, L) => `*${cap(e.item)}: ${rupees(e.amount)}*\n${pick(L, 'Your part', 'Aapka hissa', 'आपका हिस्सा')}: ${rupees(r2(e.amount - amount))}\n${pick(L, `${f.name}'s part`, `${f.name} ka hissa`, `${f.name} का हिस्सा`)}: *${rupees(amount)}*`;
+function shareStep(s, L) { // asks only for what is missing: which expense, with whom, how much. Nothing is saved or sent before the last yes.
+  const p = s.pending, e = cur(s, p), drop = r => { s.pending = null; return r; }; p.ask = null;
+  if (!s.family.length) { s.pending = { type: 'fam_add', ask: 'who' }; const r = addStep(s, L); return { ...r, text: pick(L, 'Add a family member first. ', 'Pehle ek family member jodiye. ', 'पहले एक परिवार सदस्य जोड़ें। ') + r.text }; }
+  if (!p.with && !p.unknown && !p.many && active(s).length === 1) p.with = active(s)[0].id;
+  let f = s.family.find(x => x.id === p.with);
+  if (f && f.status !== 'active') return drop(say(pick(L, `${f.name} has not accepted your invite yet, so I can't send it. I will tell you when they do.`, `${f.name} ne abhi invite accept nahi kiya, isliye bhej nahi sakta. Accept karte hi bata dunga.`, `${f.name} ने अभी न्योता स्वीकार नहीं किया, इसलिए भेज नहीं सकता। करते ही बता दूँगा।`)));
+  if (!f && (p.unknown || !active(s).length)) return pickMember(s, L);
+  if (!e) return p.item ? askTotal(s, L) : pickExpense(s, L);
   if (!f) return pickMember(s, L);
-  if (f.status !== 'active') return drop(say(pick(L, `${f.name} has not accepted your invite yet. I will tell you when they do.`, `${f.name} ne abhi invite accept nahi kiya. Karte hi bata dunga.`, `${f.name} ने अभी न्योता स्वीकार नहीं किया। करते ही बता दूँगा।`)));
   if (p.percent) p.amount = r2(e.amount * p.percent / 100);
-  if (!(p.amount > 0) || p.amount > e.amount) { const over = p.amount > e.amount; p.amount = p.percent = null; return say((over ? pick(L, `${e.item} is only ${rupees(e.amount)}. `, `${e.item} sirf ${rupees(e.amount)} ka hai. `, `${e.item} सिर्फ़ ${rupees(e.amount)} का है। `) : '') + pick(L, `How much should ${f.name} pay? Type an amount or a percent.`, `${f.name} kitna dega? Amount ya percent likhiye.`, `${f.name} कितना देगा? रकम या प्रतिशत लिखें।`), { buttons: [btn('famhalf', pick(L, 'Half', 'Aadha', 'आधा')), later(L)] }); }
-  return say(pick(L, `Share *${rupees(p.amount)}* of ${e.item} (${rupees(e.amount)}) with *${f.name}*?`, `${e.item} (${rupees(e.amount)}) me se *${rupees(p.amount)}* *${f.name}* ke saath share karein?`, `${e.item} (${rupees(e.amount)}) में से *${rupees(p.amount)}* *${f.name}* के साथ साझा करें?`) + (p.note ? `\n${pick(L, 'Message', 'Message', 'संदेश')}: “${p.note}”` : ''),
-    { buttons: [btn('famyes', pick(L, 'Yes, share', 'Haan, share karo', 'हाँ, साझा करें')), btn('famnote', p.note ? pick(L, 'Change message', 'Message badlo', 'संदेश बदलें') : pick(L, 'Add a message', 'Message jodo', 'संदेश जोड़ें')), later(L)] });
+  if (!(p.amount > 0) || p.amount > e.amount) { const over = p.amount > e.amount; p.amount = p.percent = null; return say((over ? pick(L, `${cap(e.item)} is only ${rupees(e.amount)}. `, `${cap(e.item)} sirf ${rupees(e.amount)} ka hai. `, `${e.item} सिर्फ़ ${rupees(e.amount)} का है। `) : `*${cap(e.item)}: ${rupees(e.amount)}*\n`) + pick(L, `How much is ${f.name}'s part? Tap Half, or type an amount such as ${Math.max(1, Math.round(e.amount / 4))} or 30%.`, `${f.name} ka hissa kitna hai? Aadha dabaiye, ya amount likhiye jaise ${Math.max(1, Math.round(e.amount / 4))} ya 30%.`, `${f.name} का हिस्सा कितना है? आधा दबाएँ, या रकम लिखें जैसे ${Math.max(1, Math.round(e.amount / 4))} या 30%।`), { buttons: [btn('famhalf', pick(L, 'Half', 'Aadha', 'आधा')), btn('famfull', pick(L, 'Full amount', 'Poora', 'पूरा')), later(L)] }); }
+  return say(parts(e, p.amount, f, L) + (p.note ? `\n${pick(L, 'Message', 'Message', 'संदेश')}: “${p.note}”` : '') + (p.fresh ? '\n' + pick(L, 'This is saved as a new expense too.', 'Ye naya kharcha bhi save hoga.', 'यह नया खर्च भी सेव होगा।') : '') + '\n\n' + pick(L, `Send this to ${f.name}?`, `${f.name} ko bhejein?`, `${f.name} को भेजें?`),
+    { buttons: [btn('famyes', pick(L, 'Yes, send', 'Haan, bhejo', 'हाँ, भेजें')), ...(p.guessed ? [btn('famother', pick(L, 'Another expense', 'Doosra kharcha', 'दूसरा खर्च'))] : []), btn('famnote', p.note ? pick(L, 'Change message', 'Message badlo', 'संदेश बदलें') : pick(L, 'Add a message', 'Message jodo', 'संदेश जोड़ें')), ...(p.guessed ? [] : [later(L)])] });
 }
-function share(s, L) {
-  const p = s.pending, e = s.entries.find(x => x.id === p.entry), f = s.family.find(x => x.id === p.with); s.pending = null; if (!e || f?.status !== 'active' || !(p.amount > 0) || p.amount > e.amount) return null;
+function share(s, now, L) {
+  const p = s.pending, f = s.family.find(x => x.id === p.with); let e = cur(s, p); s.pending = null; if (!e || f?.status !== 'active' || !(p.amount > 0) || p.amount > e.amount) return null;
+  if (e === p.fresh) { addEntries(s, [{ item: e.item, amount: e.amount, cat: e.cat, day: e.day }], now, L); s.pending = null; e = newest(s); }
   const left = r2(e.amount - p.amount), x = { id: id(), dir: 'out', with: f.id, entry: e.id, was: { ...e }, amount: p.amount, item: e.item, note: p.note || '' };
   commit(s, 'share', [['entries', left > 0 ? { ...e, amount: left } : null, e.id]]); s.undo.at(-1).share = x.id;
   s.shares.push(x); if (s.shares.length > 200) s.shares.shift(); f.bal = r2(f.bal + p.amount);
   post(s, { account: f.account }, 'share', { share: x.id, item: e.item, cat: e.cat, day: e.day, amount: p.amount, total: e.amount, note: x.note });
-  return say(pick(L, `Shared *${rupees(p.amount)}* of ${e.item} with ${f.name}.\nYour part: ${rupees(left)}\n${f.name} ${owes(f, L)} in total.`, `${e.item} ka *${rupees(p.amount)}* ${f.name} ke saath share kiya.\nAapka hissa: ${rupees(left)}\nKul: ${f.name} ${owes(f, L)}.`, `${e.item} का *${rupees(p.amount)}* ${f.name} के साथ साझा किया।\nआपका हिस्सा: ${rupees(left)}\nकुल: ${f.name} ${owes(f, L)}।`), { buttons: [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें'))] });
+  return say(pick(L, `Sent to ${f.name}.`, `${f.name} ko bhej diya.`, `${f.name} को भेज दिया।`) + `\n\n${parts(e, p.amount, f, L)}\n\n` + pick(L, `${f.name} ${owes(f, L)} in total.`, `Kul: ${f.name} ${owes(f, L)}.`, `कुल: ${f.name} ${owes(f, L)}।`), { buttons: [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें'))] });
 }
 // The books on both sides go back to how they were before one share.
 function giveBack(s, x) {
@@ -128,17 +165,23 @@ export function familyText(s, text, now, L) {
       if (p.ask === 'ok' && yes) return one(invite(s, now, L));
       if (p.ask === 'me' && w.length <= 3 && /\p{L}/u.test(text) && !/\d/.test(t)) { s.user.name = clean(cap(text.replace(/^(?:my name is|i am|i'm|mera naam|मेरा नाम) /i, '').replace(/ (?:hai|है)$/i, '')), 24); return one(addStep(s, L)); }
       if (p.ask === 'who' && w.length <= 9) {
-        const x = whoIs(text), bad = !x.phone && (digits(text).match(/\d/g) || []).length >= 5;
+        const x = whoIs(text), bad = !x.phone && /(?:^|\D)(?:91[\s-]?)?[6-9]\d{4}/.test(digits(text)) && !/[1-9]0{3,}(?!\d)/.test(digits(text)); // "30000" is an amount, not a wrong number
         if (bad) return one(say(pick(L, 'That number does not look right. An Indian mobile number has 10 digits.', 'Ye number sahi nahi lag raha. Mobile number 10 ank ka hota hai.', 'यह नंबर सही नहीं लग रहा। मोबाइल नंबर 10 अंकों का होता है।'), { buttons: [later(L)] }));
         if (x.phone || (x.name && !/\d/.test(t) && w.length <= 4)) { p.phone = x.phone || p.phone; p.name = x.name || p.name; p.rel = x.rel || p.rel; return one(addStep(s, L)); }
       }
     }
     if (p.type === 'fam_share') {
       if (p.ask === 'note') { p.ask = null; p.note = clean(text, NOTE); return one(shareStep(s, L)); }
-      if (yes && p.with && p.amount) return one(share(s, L) || gone(L));
+      if (yes && p.with && p.amount && !p.ask) return one(share(s, now, L) || gone(L));
       const pc = digits(text).match(/^\D{0,12}(\d{1,3}(?:\.\d+)?)\s*(?:%|percent|प्रतिशत)\D{0,12}$/i), am = digits(text).replace(/,/g, '').match(/^(?:₹|rs\.?)?\s*(\d+(?:\.\d+)?)\s*(?:rs|rupees|rupaye)?$/i);
-      if (pc || am || /^(half|aadha|equal|equally|आधा)$/.test(t)) { p.percent = pc ? Math.min(100, +pc[1]) : am ? null : 50; p.amount = am ? r2(+am[1]) : null; return one(shareStep(s, L)); }
-      const who = people(s, text); if (who.length === 1 && w.length <= 3) { p.with = who[0].id; return one(shareStep(s, L)); }
+      if ((pc || (am && !p.ask) || /^(half|aadha|equal|equally|आधा)$/.test(t)) && cur(s, p)) { p.percent = pc ? Math.min(100, +pc[1]) : am ? null : 50; p.amount = am ? r2(+am[1]) : null; return one(shareStep(s, L)); }
+      if (['exp', 'new', 'total'].includes(p.ask) && !SHARE.test(t)) {
+        const nums = tokens(text).filter(x => x.num > 0).map(x => r2(x.num)), item = w.filter(x => !/^\d/.test(x) && !DROP_ITEM.test(x)).join(' '), total = nums.length === 1 && nums[0] <= 1e8 ? nums[0] : null, name = item || (p.ask === 'total' ? p.item : '');
+        const e = !total && item && p.ask !== 'total' && findItem(s, item); if (e) { p.entry = e.id; return one(shareStep(s, L)); }
+        if (total && name && w.length <= 8) { p.fresh = fresh(s, name, total, now); return one(shareStep(s, L)); }
+        if (item && !nums.length && w.length <= 5 && p.ask !== 'total') { p.item = item; return one(askTotal(s, L)); }
+      }
+      const who = people(s, text); if (who.length === 1 && w.length <= 3) { p.with = who[0].id; p.unknown = null; return one(shareStep(s, L)); }
     }
     if (p.type === 'fam_reply') { const f = s.family.find(x => x.id === p.with); s.pending = null; if (!f) return one(gone(L)); post(s, { account: f.account }, 'note', { note: clean(text, NOTE) }); return one(say(pick(L, `Sent to ${f.name}.`, `${f.name} ko bhej diya.`, `${f.name} को भेज दिया।`))); }
     if (p.type === 'fam_remove' && yes) { const f = s.family.find(x => x.id === p.with); s.pending = null; return one(f ? leave(s, f, L) : gone(L)); }
@@ -159,23 +202,20 @@ export function familyText(s, text, now, L) {
     return one(say(list.map(x => `${x.name}: ${owes(x, L)}`).join('\n'), me && f.bal ? { buttons: [f.bal > 0 ? btn('famset~' + f.id, pick(L, 'They paid me back', 'Paise mil gaye', 'पैसे मिल गए')) : btn('famclaim~' + f.id, pick(L, 'I paid them back', 'Maine de diye', 'मैंने दे दिए'))] } : undefined));
   }
   const x = readShare(s, text); if (!x) return null;
-  if (!s.family.length) { s.pending = { type: 'fam_add', name: x.rel, rel: x.rel, ask: 'who' }; const r = addStep(s, L); return one({ ...r, text: pick(L, 'Add them to your family first. ', 'Pehle unhe family me jodiye. ', 'पहले उन्हें परिवार में जोड़ें। ') + r.text }); }
-  let e = newest(s), before = [];
-  if (x.item) {
-    const hit = q => [...s.entries].reverse().find(y => { const n = ' ' + plain(y.item) + ' '; return n.includes(' ' + plain(q) + ' ') || (plain(y.item) && (' ' + plain(q) + ' ').includes(n)); });
-    e = hit(x.item) || hit(x.item.replace(/\b(bill|expense)\b/g, '').trim() || x.item);
-    if (!e && x.amount) { // "split 5000 electricity bill with bhai" adds the expense as well
-      const c = CATEGORIES.find(c => same(c, x.item)) || null; before = [addEntries(s, [{ item: x.item, amount: x.amount, cat: findBudget(s, x.item)?.name || c || guess(s, x.item) }], now, L)]; e = newest(s); x.amount = null; x.percent ??= 50;
-      before = [say(before[0].text.split('\n').slice(0, 2).join('\n'))];
-    }
-    if (!e) return one(say(pick(L, `I can't find an expense called ${x.item}. Add it first, such as "${x.item} 5000".`, `${x.item} naam ka kharcha nahi mila. Pehle likhiye: "${x.item} 5000".`, `${x.item} नाम का खर्च नहीं मिला। पहले लिखें: "${x.item} 5000"।`)));
-    if (x.amount && e && x.amount === e.amount && !x.full) { x.amount = null; x.percent ??= 50; }
-  }
-  s.pending = { type: 'fam_share', entry: e?.id, with: x.who.length === 1 ? x.who[0].id : null, percent: x.percent ?? (x.amount ? null : x.full ? 100 : /(^| )(split|divide|share|baanto|baant)( |$)/.test(t) ? 50 : null), amount: x.amount, note: x.note };
-  if (x.percent > 100) s.pending.percent = null;
-  if (x.rel && !x.who.length) { s.pending = { type: 'fam_add', name: x.rel, rel: x.rel, ask: 'who' }; return one(addStep(s, L)); }
-  return { replies: [...before, shareStep(s, L)] };
+  if (x.phone && !x.who.length) { s.pending = { type: 'fam_add', phone: x.phone, name: x.rel || null, rel: x.rel, ask: 'who' }; const a = addStep(s, L); return one({ ...a, text: pick(L, 'Add them to your family first. ', 'Pehle unhe family me jodiye. ', 'पहले उन्हें परिवार में जोड़ें। ') + a.text }); }
+  if (!s.family.length || (x.rel && !x.who.length)) { s.pending = { type: 'fam_add', name: x.rel || x.other, rel: x.rel, ask: 'who' }; const a = addStep(s, L); return one({ ...a, text: pick(L, 'Add them to your family first. ', 'Pehle unhe family me jodiye. ', 'पहले उन्हें परिवार में जोड़ें। ') + a.text }); }
+  const q = s.pending = { type: 'fam_share', with: x.who.length === 1 ? x.who[0].id : null, many: x.who.length > 1, unknown: x.who.length ? null : x.other || null, note: x.note };
+  if (x.guided) { if (x.last) q.entry = newest(s)?.id; return one(shareStep(s, L)); }
+  let [a, b] = [Math.max(...x.nums, 0) || null, x.nums.length > 1 ? Math.min(...x.nums) : null], total = null, part = null; const e = x.item ? findItem(s, x.item) : null, last = newest({ ...s, entries: s.entries.filter(y => !old(y)) });
+  if (x.nums.length > 1) { total = a; part = b; } else if (a && x.percent) total = a; // two amounts: the bigger is the bill, the smaller is their part
+  else if (a && x.item) { if (e && a < e.amount) part = a; else if ((e && a === e.amount) || (x.split && !x.of)) total = a; else part = a; } else part = a;
+  if (x.item) { const hit = total ? findItem(s, x.item, total) : e; if (hit) q.entry = hit.id; else if (total) q.fresh = fresh(s, x.item, total, now); else q.item = x.item; }
+  else if (total) { const hit = [...s.entries].reverse().find(y => y.amount === total && !old(y)); if (hit) { q.entry = hit.id; q.guessed = true; } }
+  else if (last && (!part || part <= last.amount)) { q.entry = last.id; q.guessed = true; }
+  q.percent = x.percent > 100 ? null : x.percent ?? (part ? null : x.full ? 100 : x.split || total ? 50 : null); q.amount = part;
+  return one(shareStep(s, L));
 }
+const fresh = (s, item, amount, now) => ({ item, amount: r2(amount), cat: findBudget(s, item)?.name || CATEGORIES.find(c => same(c, item)) || guess(s, item), day: dayKey(now) });
 let guess = () => 'Other'; export const useGuess = f => { guess = f; };
 
 /* ---------- buttons ---------- */
@@ -183,9 +223,12 @@ export function familyAction(s, k, v, ref, now, L) {
   fam(s); const p = s.pending, one = r => ({ replies: [r] }), live = !ref || String(p?.n) === ref, byRef = s.family.find(f => f.id === ref);
   if (k === 'famadd') { s.pending = { type: 'fam_add', ask: 'who' }; return one(addStep(s, L)); }
   if (k === 'faminv') return one(p?.type === 'fam_add' && p.phone && p.name && live ? invite(s, now, L) : gone(L));
-  if (['famyes', 'famnote', 'famhalf', 'fampick'].includes(k)) {
+  if (k === 'famsplit') { const e = s.entries.find(x => x.id === ref); if (!e) return one(gone(L)); s.pending = { type: 'fam_share', entry: e.id }; return one(shareStep(s, L)); }
+  if (['famyes', 'famnote', 'famhalf', 'famfull', 'fampick', 'famexp', 'famnew', 'famother'].includes(k)) {
     if (p?.type !== 'fam_share' || !live) return one(gone(L));
-    if (k === 'famyes') return one(share(s, L) || gone(L)); if (k === 'famhalf') p.percent = 50; if (k === 'fampick') p.with = v;
+    if (k === 'famyes') return one(share(s, now, L) || gone(L)); if (k === 'famfull') p.percent = 100;
+    if (k === 'famexp') p.entry = v; if (k === 'famother') { if (p.percent) p.amount = null; Object.assign(p, { entry: null, fresh: null, item: null, guessed: false }); }
+    if (k === 'famnew') { p.ask = 'new'; return one(say(pick(L, 'Type its name and total, such as "electricity bill 8000".', 'Naam aur total likhiye, jaise "bijli bill 8000".', 'नाम और कुल रकम लिखें, जैसे "बिजली बिल 8000"।'), { buttons: [later(L)] })); } if (k === 'famhalf') p.percent = 50; if (k === 'fampick') { p.with = v; p.unknown = null; }
     if (k === 'famnote') { p.ask = 'note'; return one(say(pick(L, `Type your message, up to ${NOTE} characters.`, `Apna message likhiye, ${NOTE} akshar tak.`, `अपना संदेश लिखें, ${NOTE} अक्षर तक।`), { buttons: [later(L)] })); }
     return one(shareStep(s, L));
   }

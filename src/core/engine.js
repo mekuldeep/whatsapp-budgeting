@@ -108,7 +108,7 @@ function setPay(state, e, pay, L) {
   const group = together(state, e), open = group.filter(x => !x.pay), all = open.length && !e.pay ? open : group, top = state.undo.at(-1), fresh = top && all.every(x => top.back.some(([c, was, id]) => c === 'entries' && was === null && id === x.id));
   if (fresh) for (const x of all) x.pay = pay; else commit(state, 'edit', all.map(x => ['entries', { ...x, pay }, x.id])); // part of adding it, so one Undo removes it all
   const total = r2(all.reduce((a, x) => a + x.amount, 0));
-  return say(pick(L, `Paid by *${payName(pay, L)}*`, `*${payName(pay, L)}* se payment`, `*${payName(pay, L)}* से भुगतान`) + `\n${all.length === 1 ? `${same(e.item, e.cat) ? e.cat : e.item} · ` : ''}${rupees(total)}`, { buttons: all.length === 1 ? entryButtons(L) : entryButtons(L).slice(0, 1) });
+  return say(pick(L, `Paid by *${payName(pay, L)}*`, `*${payName(pay, L)}* se payment`, `*${payName(pay, L)}* से भुगतान`) + `\n${all.length === 1 ? `${same(e.item, e.cat) ? e.cat : e.item} · ` : ''}${rupees(total)}`, { buttons: all.length === 1 ? entryButtons(L, e) : entryButtons(L).slice(0, 1) });
 }
 
 /* ---------- words ---------- */
@@ -180,7 +180,7 @@ function amountOf(tk) {
 export const plain = x => String(x || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
 const looseBudget = (state, name) => findBudget(state, name) || (plain(name) ? state.budgets.find(b => plain(b.name) === plain(name)) : undefined);
 // Budgets a name could have meant: "Bill" for "Bills", "Cofee" for "Coffee". With `part`, also "Bill" for "Bill Payments".
-function slip(a, b) { // one letter wrong, missing, extra or swapped
+export function slip(a, b) { // one letter wrong, missing, extra or swapped
   if (Math.abs(a.length - b.length) > 1 || a[0] !== b[0]) return false; let i = 0; while (i < a.length && a[i] === b[i]) i++;
   return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
 }
@@ -468,7 +468,7 @@ function assignNew(state, p, now, L) {
   const made = say(`${head}${same(e.item, name) ? '' : e.item + ' · '}*${rupees(e.amount)}* → ${name}\n${leftLine(state, name, now, L)}`, { buttons: [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें'))] });
   return withPay(state, state.entries.find(x => x.id === e.id), L, made);
 }
-const entryButtons = L => [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें')), btn('recat', pick(L, 'Change budget', 'Budget badlo', 'बजट बदलें'))];
+const entryButtons = (L, e) => [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें')), btn('recat', pick(L, 'Change budget', 'Budget badlo', 'बजट बदलें')), ...(e ? [btn('famsplit~' + e.id, pick(L, 'Split with family', 'Family me baanto', 'परिवार में बाँटें'))] : [])];
 
 export function addEntries(state, items, now, L, source) {
   const made = items.map(i => ({ id: nid(state, 'e'), day: i.day || dayKey(now), at: now.toISOString(), item: i.item || i.cat, amount: r2(i.amount), cat: i.cat || 'Other', source: source || 'text', ...(PAY[i.pay] && { pay: i.pay }) }));
@@ -483,7 +483,7 @@ export function addEntries(state, items, now, L, source) {
   const none = !tail.length ? pick(L, `No ${cats[0]} budget yet.`, `${cats[0]} ka budget abhi nahi hai.`, `${cats[0]} का बजट अभी नहीं है।`) : '';
   const o = made.length === 1 && none ? offer(state, made[0], L) : null;
   const done = say([pick(L, 'Noted.', 'Likh liya.', 'लिख लिया।'), ...lines, ...tail, o ? '\n' + o.ask : none].filter(Boolean).join('\n'), o ? { buttons: o.buttons } : {
-    buttons: made.length > 1 ? entryButtons(L).slice(0, 1) : entryButtons(L),
+    buttons: made.length > 1 ? entryButtons(L).slice(0, 1) : entryButtons(L, made[0]),
   });
   return o ? done : withPay(state, made.find(e => !e.pay), L, done); // the budget question comes first; payment is asked once that is settled
 }
@@ -837,7 +837,7 @@ export function execute(state, it, L, now = new Date(), source) {
 }
 const unknown = L => say(pick(L, 'I didn\'t understand that. Try "coffee 120", "summary this week" or "create a Food budget of ₹5,000".', 'Samajh nahi aaya. Likhiye: "chai 20", "is hafte ka kharcha" ya "Food ka 5000 ka budget banao".', 'समझ नहीं आया। लिखिए: "चाय 20", "इस हफ्ते का खर्च" या "फूड का 5000 का बजट बनाओ"।'));
 const help = L => say(pick(L,
-  'Tell me what you spend and I will keep count.\n\n*Add:* coffee 120 cash\n*Ask:* summary this week\n*List:* show all UPI payments\n*Check:* can I afford shoes for 2000\n*Budget:* create a Coffee budget of ₹1,000\n*Move:* move 500 from Food to Trip\n*Rename:* rename Food to Groceries\n*Start over:* reset Food budget, delete all budgets\n*Family:* add my brother 98564 76548, send 50 percent to bhai\n*Fix:* undo\n*See all:* dashboard\n\nYou can also send a voice note or a bill photo.',
+  'Tell me what you spend and I will keep count.\n\n*Add:* coffee 120 cash\n*Ask:* summary this week\n*List:* show all UPI payments\n*Check:* can I afford shoes for 2000\n*Budget:* create a Coffee budget of ₹1,000\n*Move:* move 500 from Food to Trip\n*Rename:* rename Food to Groceries\n*Start over:* reset Food budget, delete all budgets\n*Family:* add my brother 98564 76548, split, or send 4000 to bhai\n*Fix:* undo\n*See all:* dashboard\n\nYou can also send a voice note or a bill photo.',
   'Kharcha bataiye, hisaab main rakhunga.\n\n*Likho:* chai pe 20 rupaye cash\n*Poocho:* is hafte kitna kharcha hua\n*List:* saare UPI payment dikhao\n*Check:* kya main 2000 ke shoes le sakta hoon\n*Budget:* Coffee ka 1000 ka budget banao\n*Transfer:* Food se Trip me 500 daalo\n*Naam badlo:* Food ka naam Khana kar do\n*Naya shuru:* Food budget reset karo, saare budget hatao\n*Family:* bhai 98564 76548 ko family me jodo, 50 percent bhai ko bhejo\n*Galti:* undo\n*Sab dekho:* dashboard\n\nVoice note ya bill photo bhi bhej sakte hain.',
   'खर्च बताइए, हिसाब मैं रखूँगा।\n\n*लिखें:* चाय पर 20 रुपये नकद\n*पूछें:* इस हफ्ते कितना खर्च हुआ\n*सूची:* सभी UPI भुगतान दिखाओ\n*जाँचें:* क्या मैं 2000 के जूते ले सकता हूँ\n*बजट:* कॉफी का 1000 का बजट बनाओ\n*ट्रांसफर:* Food से Trip में 500 डालो\n*नाम बदलें:* Food का नाम खाना रखो\n*नई शुरुआत:* Food बजट रीसेट करो, सभी बजट हटाओ\n*परिवार:* भाई 98564 76548 को परिवार में जोड़ो, 50 प्रतिशत भाई को भेजो\n*गलती:* वापस\n*सब देखें:* डैशबोर्ड\n\nवॉइस नोट या बिल की फ़ोटो भी भेज सकते हैं।'));
 
@@ -876,6 +876,7 @@ function onText(state, text, now, source) {
   if (/[a-z\u0900-\u097F]/i.test(text)) { const d = detectLang(text); if (d !== 'en' || tokens(text).filter(t => t.num === undefined).length > 1) state.lang = d; }
   const L = state.lang, hi = welcome(state, L), p = state.pending;
   const family = F.familyText(state, text, now, L); if (family) return { ...family, replies: [...hi, ...family.replies] };
+  if (/^(?:please )?send\b.*\d.*\bto\b/i.test(text)) text = text.replace(/\bsend\b/i, 'move'); // "send 500 from Food to Trip": not for a person, so it is between budgets
   let it = parse(state, text, now);
   const tk = tokens(text), A = amountOf(tk)?.num ?? null, wrap = r => ({ ...r, replies: [...hi, ...r.replies] });
   const bare = it.intent === 'unknown' || (it.intent === 'expense' && it.items.length === 1 && !it.items[0].item);
