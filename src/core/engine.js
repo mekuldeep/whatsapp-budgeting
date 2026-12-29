@@ -156,7 +156,7 @@ export function tokens(text) {
       const m = t.match(/^(₹)?(\d+(?:\.\d+)?)(k|rs|rupees|rupaye|lakh|l|crore|cr)?$/i);
       const low = t.toLowerCase();
       if (m) return { o: t, n: low, num: r2(+m[2] * (/^k$/i.test(m[3] || '') ? 1e3 : /^(lakh|l)$/i.test(m[3] || '') ? 1e5 : /^cr/i.test(m[3] || '') ? 1e7 : 1)), cur: !!(m[1] || /^(k|rs|rup|lakh|cr)/i.test(m[3] || '')) };
-      return { o: t, n: DEV[t] || low };
+      return { o: t, n: DEV[t] || (/^bu[a-z]{3,6}$/.test(low) && slip(low.replace(/s$/, ''), 'budget') ? 'budget' : low) }; // "budgte", "buget"
     }).filter(t => t.o)
     .reduce((a, t) => { // "2 hazar", "5 lakh", "500 rupaye"
       const p = a[a.length - 1];
@@ -179,6 +179,17 @@ function amountOf(tk) {
 // Finds a budget even if the punctuation differs, such as "Memberships" for "Membership's".
 export const plain = x => String(x || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
 const looseBudget = (state, name) => findBudget(state, name) || (plain(name) ? state.budgets.find(b => plain(b.name) === plain(name)) : undefined);
+// Budgets a name could have meant: "Bill" for "Bills", "Cofee" for "Coffee". With `part`, also "Bill" for "Bill Payments".
+function slip(a, b) { // one letter wrong, missing, extra or swapped
+  if (Math.abs(a.length - b.length) > 1 || a[0] !== b[0]) return false; let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+}
+const stem = w => (/[a-z]{3}ies$/.test(w) ? w.slice(0, -3) + 'y' : /(ch|sh|x|ss)es$/.test(w) ? w.slice(0, -2) : /[^s]s$/.test(w) && w.length > 3 ? w.slice(0, -1) : w);
+function closeBudgets(state, name, part) {
+  const a = plain(name), st = x => x.split(' ').map(stem).join(' '), A = st(a); if (!a) return [];
+  const same1 = state.budgets.filter(b => { const x = st(plain(b.name)); return x === A || (A.length >= 4 && slip(A, x)); });
+  return [...same1, ...(part && A.length >= 3 ? state.budgets.filter(b => !same1.includes(b) && ` ${st(plain(b.name))} `.includes(` ${A} `)) : [])];
+}
 // "rename Food to Groceries", "Food ka naam Khana kar do", "Food का नाम खाना रखो"
 function renameIn(text) {
   const t = text.trim().replace(/[.!?।]+$/, '').replace(/["“”]/g, ''), tidy = x => (x || '').trim().replace(/^(?:the|my|mera|meri) /i, '').replace(/ (?:budget|fund|group|बजट)$/i, '').trim();
@@ -363,7 +374,7 @@ function read(state, text, now) {
   // Create or change a budget
   const make = h('create', 'make', 'new', 'add', 'set', 'start', 'banao', 'banado', 'bana', 'naya', 'open', 'change', 'increase', 'decrease', 'reduce', 'lower', 'update', 'badlo', 'keep', 'rakho');
   if (isBudgetWord && make && !h('kitna', 'how', 'summary')) {
-    const skip = new Set('create make a an the new add set start banao banado bana naya open my me mera with of for to is as called call named name naam ka ki ke ko se do dena budget fund goal group please hey hi and i want would like can you change increase decrease reduce lower update badlo keep rakho monthly month ek per amount rs rupees rupaye savings_ it at from also kar karo hai liye'.split(' '));
+    const skip = new Set('create make a an the new add set start banao banado bana naya open my me mera with of for to is as called call named name naam ka ki ke ko se do dena budget fund goal group please hey hi and i want would like can you change increase decrease reduce lower update badlo keep rakho into that this put then monthly month ek per amount rs rupees rupaye savings_ it at from also kar karo hai liye'.split(' '));
     const clean = a => a.filter(t => t.num === undefined && !skip.has(t.n)).map(t => (DEV[t.o] ? t.n : t.o)).join(' ');
     let name = '';
     const ci = n.findIndex(x => /^(called|named|naam)$/.test(x));
@@ -385,9 +396,13 @@ function read(state, text, now) {
     return { intent: 'correct', amount: nt ? +nt[1] : A };
   }
 
+  const other = () => { // "how much left in rent budget": the name asked about, when there is no such budget
+    const w = tk.filter(t => t.num === undefined && !FILL.has(t.n) && !/^(how|much|many|what|whats|is|left|remaining|bacha|bache|baki|balance|budgets?|funds?|goals?|money|amount|kitna|kitne|kitni|paisa|paise|show|check|tell|see|kya|this|that|month|week|mahine|mahina|hafte|total|all|each|every|do|does|are|there|still|now|abhi|batao|dikhao|dekho|please|you|can|for|and|or|so|ok|okay|hey|hi|sab|saare|sabhi|status|overall|over|any|our|we|has|days?|who|when|spending|expenses?|s)$/.test(t.n) && !/^(what|how) ?s$/.test(t.n));
+    return w.length && w.length <= 3 && (isBudgetWord || w.some(t => closeBudgets(state, t.n, true).length)) ? cap(w.map(t => t.o).join(' ')) : null;
+  };
   const range = rangeIn(h, s), nb = namedBudgets(state, tk)[0]?.b.name || null;
   if (A === null) {
-    if (h('left', 'remaining', 'bacha', 'bache', 'baki', 'balance')) return { intent: 'left', name: nb };
+    if (h('left', 'remaining', 'bacha', 'bache', 'baki', 'balance')) return { intent: 'left', name: nb || other() };
     if (isBudgetWord && nb && tk.length <= 7 && /^(what|whats|show|check|tell|how|kya|mera|my)\b/.test(s) && !make) return { intent: 'left', name: nb };
     if (/\bmost\b|\bsabse (zyada|jyada)\b/.test(s) && /\b(spen[dt]|spending|kharch|kharcha|money)\b/.test(s)) return { intent: 'summary', ranges: [range || 'this_month'], name: null };
     if (h('show', 'dikhao', 'batao', 'dekho') && h('kharcha', 'kharch', 'kharche', 'expenses', 'expense')) return { intent: 'summary', ranges: [range || 'this_month'], name: nb };
@@ -396,7 +411,7 @@ function read(state, text, now) {
       const all = ['last_week', 'this_week', 'this_month', 'last_month'].filter(r => { const [a, b] = r.split('_'); const w = { this: '(?:this|is)', last: '(?:last|pichle)' }[a], u = { week: '(?:week|hafte)', month: '(?:month|mahine)' }[b]; return new RegExp(`\\b${w} ${u}\\b`).test(s); });
       return { intent: 'summary', ranges: all.length ? all : [range || 'this_month'], name: nb };
     }
-    if (isBudgetWord && tk.length <= 4) return { intent: 'left', name: nb };
+    if (isBudgetWord && tk.length <= 4) return { intent: 'left', name: nb || other() };
     return { intent: 'unknown' };
   }
 
@@ -699,7 +714,20 @@ export function makeLink(state, now) {
 export const linkValid = (state, token, now) => state.links.some(l => l.token === token && l.exp > now.getTime());
 
 /* ---------- running an intent ---------- */
+const CLOSE = { left: 'name', budget: 'name', delete_budget: 'name', reset_budget: 'name', rename: 'from', transfer: 'from' };
+function whichBudget(state, it, L) {
+  const field = CLOSE[it.intent], name = field && it[field]; if (!name || it.sure || it.all || it.ids?.length || /^(all|everything|sab|सभी)$/i.test(name) || !state.budgets.length) return null;
+  const exact = looseBudget(state, name); if (exact) { it[field] = exact.name; return null; }
+  const near = closeBudgets(state, name, it.intent !== 'budget').slice(0, 8), make = it.intent === 'left' || it.intent === 'budget'; if (!near.length && it.intent !== 'left') return null;
+  const title = cap(name); state.pending = { type: 'which', it: { ...it }, field, name: title, ids: near.map(b => b.id), make };
+  const no = pick(L, `You don't have a *${title}* budget.`, `*${title}* naam ka budget nahi hai.`, `*${title}* नाम का बजट नहीं है।`), fresh = [btn('wb:new', pick(L, 'Create new budget', 'Naya budget banao', 'नया बजट बनाएँ'))], stop = btn('cancel', pick(L, 'Cancel', 'Cancel', 'रद्द करें'));
+  if (!near.length) return say(no + '\n' + pick(L, 'Do you want to create it?', 'Kya ise banayein?', 'क्या इसे बनाएँ?'), { buttons: [...fresh, stop] });
+  const ask = no + '\n' + (near.length === 1 ? pick(L, `Did you mean *${near[0].name}*?`, `Kya aapka matlab *${near[0].name}* hai?`, `क्या आपका मतलब *${near[0].name}* है?`) : pick(L, 'Which one did you mean?', 'Kaunsa budget?', 'आपका मतलब किससे है?'));
+  if (near.length + (make ? 1 : 0) <= 3 && near.every(b => b.name.length <= 20)) return say(ask, { buttons: [...near.map(b => btn('wb:' + b.id, b.name)), ...(make ? fresh : []), ...(near.length + (make ? 1 : 0) < 3 ? [stop] : [])] });
+  return say(ask, { listTitle: pick(L, 'Choose budget', 'Budget chuniye', 'बजट चुनें'), list: [...near.map(b => row('wb:' + b.id, b.name, rupees(b.amount))), ...(make ? [row('wb:new', fresh[0].title, title)] : [])] });
+}
 export function execute(state, it, L, now = new Date(), source) {
+  const which = whichBudget(state, it, L); if (which) return { replies: [which] };
   const out = (...replies) => ({ replies });
   const month = monthKey(now);
   switch (it.intent) {
@@ -864,6 +892,11 @@ function onText(state, text, now, source) {
   if (it.intent === 'pay' && !(p && (['budget_name', 'rename', 'item'].includes(p.type) || p.naming || (p.type === 'assign_new' && !p.name)))) return wrap(execute(state, it, L, now));
   if (p) {
     if (it.intent === 'yes' && p.type === 'delete') return wrap(onAction(state, 'delok', now));
+    if (p.type === 'which' && A === null && tk.length <= 5) {
+      const t = plain(text), b = state.budgets.find(x => p.ids.includes(x.id) && plain(x.name) === t);
+      if (b || (it.intent === 'yes' && p.ids.length === 1)) return wrap(onAction(state, 'wb:' + (b?.id || p.ids[0]), now));
+      if (p.make && ((it.intent === 'yes' && !p.ids.length) || /^(please )?(create|make|new|naya|banao|नया|बनाओ)( |$)/.test(t))) return wrap(onAction(state, 'wb:new', now));
+    }
     if (p.type === 'wipe') {
       const b = tk.length <= 5 && A === null && (looseBudget(state, text) || (it.intent === 'unknown' ? namedBudgets(state, tk)[0]?.b : null)), every = /^(all|all of them|everything|all budgets|sab|saare|सभी|सब)$/.test(plain(text));
       if (b || every) return wrap({ replies: [wipeAsk(state, p.mode, every ? state.budgets.map(x => x.id) : [b.id], now, L)] });
@@ -895,7 +928,7 @@ function onText(state, text, now, source) {
     }
     if (p.type === 'assign_new' && p.name && A && (bare || tk.length <= 3)) { p.amount = A; return wrap({ replies: [assignNew(state, p, now, L)] }); }
     if (p.type === 'transfer' && p.naming && naming && nameIn(tk)) { p.naming = false; p.to = findBudget(state, nameIn(tk))?.name || nameIn(tk); if (A) p.amount = A; return wrap({ replies: [transferStep(state, now, L)] }); }
-    if (p.type === 'budget_amount' && A && (bare || tk.length <= 3)) return wrap(execute(state, { intent: 'budget', name: p.name, amount: A, goal: p.goal }, L, now));
+    if (p.type === 'budget_amount' && A && (bare || tk.length <= 3)) return wrap(execute(state, { intent: 'budget', name: p.name, amount: A, goal: p.goal, sure: true }, L, now));
     if (p.type === 'bill' && A && (bare || tk.length <= 3)) { state.pending = null; return wrap({ replies: [addEntries(state, [{ ...p.e, amount: A }], now, L, p.source || 'bill')] }); }
     if (p.type === 'budget_name' && (it.intent === 'unknown' || it.intent === 'expense') && tk.length <= 4) {
       const name = cap(tk.filter(t => t.num === undefined && !FILL.has(t.n)).map(t => t.o).join(' '));
@@ -957,6 +990,11 @@ function onAction(state, full, now) {
   if (k === 'billok') { if (p?.type !== 'bill') return stale(); state.pending = null; return one(addEntries(state, [p.e], now, L, p.source || 'bill')); }
   if (k === 'delok') return p?.type === 'delete' ? one(wipeDo(state, p, now, L)) : stale();
   if (k === 'wp') return p?.type !== 'wipe' ? stale() : v === 'all' ? one(wipeAsk(state, p.mode, state.budgets.map(b => b.id), now, L)) : state.budgets.some(b => b.id === v) ? one(wipeAsk(state, p.mode, [v], now, L)) : stale();
+  if (k === 'wb') {
+    if (p?.type !== 'which') return stale(); state.pending = null;
+    if (v === 'new') return p.make ? execute(state, { intent: 'budget', name: p.name, amount: p.it.amount || null, goal: p.it.goal, sure: true }, L, now) : stale();
+    const b = p.ids.includes(v) && state.budgets.find(x => x.id === v); return b ? execute(state, { ...p.it, [p.field]: b.name, sure: true }, L, now) : stale();
+  }
   if (k === 'rn') { if (p?.type !== 'rename') return stale(); p.from = v; return one(renameStep(state, now, L)); }
   if (/^af/.test(k)) {
     if (p?.type !== 'afford' || !p.amount) return stale();

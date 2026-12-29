@@ -231,3 +231,16 @@ test('lists payments by method, budget or item', () => {
   assert.match(txt(T(s, 'show my expenses')), /Paid by/); assert.match(txt(E.handleIntent(s, { intent: 'list', pay: 'cash', ranges: ['all'], lang: 'en' }, now)), /₹180\* \(1\)/); assert.equal(s.entries.length, n);
   const b = withB(); for (let i = 0; i < 40; i++) T(b, 'chai 20 upi'); const r = T(b, 'show all upi payments'); limits(r); assert.match(txt(r), /and 25 more/);
 });
+
+test('a budget name that is close but not the same is asked about, never guessed', () => {
+  const now = new Date(2026, 11, 29, 12), mk = (...names) => { const s = E.newState('w', now); s.user.welcomed = true; for (const name of names) E.saveBudget(s, { name, amount: 5000 }, now); return s; };
+  const say = (s, m) => E.handleText(s, m, now).replies.at(-1), tap = (s, r, t) => E.handleAction(s, (r.buttons || r.list).find(x => x.title === t).id, now).replies.at(-1), titles = r => (r.buttons || r.list || []).map(x => x.title);
+  let s = mk('Coffee', 'Bill Into That', 'Bills'), r = say(s, 'how much left in bill budgte ?'); assert.match(r.text, /don't have a \*Bill\* budget.\nWhich one did you mean/); assert.deepEqual(titles(r), ['Bills', 'Bill Into That', 'Create new budget']); assert.match(tap(s, r, 'Bills').text, /\*Bills\*\n?.*₹5,000 left/);
+  s = mk('Coffee', 'Bills'); r = say(s, 'change bill budget to 9000'); assert.match(r.text, /Did you mean \*Bills\*/); assert.equal(s.budgets.length, 2); assert.match(say(s, 'yes').text, /Bills changed from ₹5,000 to \*₹9,000/); assert.equal(s.budgets.length, 2);
+  r = say(s, 'create a bill budget'); r = tap(s, r, 'Create new budget'); assert.match(r.text, /amount should I set for Bill/); assert.match(say(s, '700').text, /Budget created: \*Bill\*, ₹700/); assert.equal(s.budgets.length, 3); assert.match(say(s, 'bill budget').text, /₹700 left/);
+  s = mk('Coffee', 'Bills'); r = say(s, 'move 500 from bill to coffee'); assert.deepEqual(titles(r), ['Bills', 'Cancel']); assert.match(tap(s, r, 'Bills').text, /Move \*₹500\* from Bills to Coffee/); r = say(s, 'delete cofee budget'); assert.match(tap(s, r, 'Coffee').text, /Delete the \*Coffee\* budget/); say(s, 'cancel'); assert.equal(s.budgets.length, 2);
+  r = say(s, 'how much left in rent budget'); assert.match(r.text, /don't have a \*Rent\* budget.\nDo you want to create it/); assert.match(say(s, 'yes').text, /amount should I set for Rent/); r = say(s, 'bill budget'); say(s, 'no'); assert.equal(s.pending, null);
+  for (const m of ['how much is left', 'budget left', 'show my budgets', 'kitna bacha hai', 'how much money is left this month', 'what is my buget']) { r = say(mk('Coffee', 'Bills'), m); assert.match(r.text, /Coffee: .*\nBills: /, m); }
+  for (const m of ['Create a Food budget of 5000', 'create a Trip fund 9000', 'Rent ka 8000 ka budget banao']) assert.match(say(mk('Coffee', 'Bills'), m).text, /Budget created|budget|fund|goal|ban gaya/i, m);
+  for (const [m, n] of [['create a bill budget and add 5000 into that', 'Bill'], ['create new budget bill and put 5000 into that', 'Bill']]) { s = mk('Coffee'); say(s, m); assert.equal(s.budgets.at(-1).name, n); assert.equal(s.budgets.at(-1).amount, 5000); }
+});
