@@ -40,7 +40,7 @@ async def main():
             x = await c.new_page(); await x.goto('http://localhost:8137/dashboard#not-a-real-link'); await x.wait_for_selector('h1:has-text("expired")')
             await say('transfer budget', 'which budget'); await g.click('#thread .opts:last-child button'); await g.wait_for_timeout(500); await g.screenshot(path='/tmp/w3.png'); await g.click('.sheet [data-id]'); await g.wait_for_selector('#thread .bot:has-text("to where")')
             await g.reload(); await g.wait_for_selector('#thread .bot:has-text("472.50")')
-            await g.click('#more'); await g.click('#account'); await g.click('#wipe'); await g.wait_for_selector('#join:not([hidden])')
+            assert await g.locator('#bar button').count() == 0
             await b.close(); assert not errs, errs; print('UI checks passed')
     finally: srv.terminate()
 asyncio.run(main())

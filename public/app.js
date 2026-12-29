@@ -90,7 +90,7 @@ function menu(button, box) {
   button.onclick = () => set(box.hidden); document.addEventListener('pointerdown', e => { if (!box.contains(e.target) && !button.contains(e.target)) set(false); }); box.addEventListener('click', () => set(false));
   box.onkeydown = e => { const l = [...box.querySelectorAll('button')], i = l.indexOf(document.activeElement); if (e.key === 'Escape') { set(false); button.focus(); } if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); } };
 }
-menu($('photo'), $('attach')); menu($('more'), $('moreMenu'));
+menu($('photo'), $('attach'));
 $('upload').onclick = () => $('file').click();
 $('takePhoto').onclick = $('cam').onclick = () => { if (matchMedia('(pointer:coarse)').matches) $('shot').click(); else camera(); }; // phones open their own camera app
 $('file').onchange = $('shot').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) sendBill(f); };
@@ -162,11 +162,6 @@ function sampleBill() {
 /* account */
 $('joinForm').onsubmit = async e => { e.preventDefault(); const err = $('joinForm').querySelector('.err'), go = $('join-go'); if (go.disabled) return; err.textContent = ''; go.disabled = true; go.textContent = 'Starting…'; try { await api('POST', '/api/session', { phone: $('f-num').value, code: $('f-code').value }); await start(); $('text').focus(); } catch (x) { err.textContent = x.message; } finally { go.disabled = false; go.textContent = 'Start chatting'; } };
 $('useSample').onclick = async () => { await api('POST', '/api/session', { sample: true }); await start(); };
-$('account').onclick = () => {
-  const d = $('dlg'); d.className = ''; const go = p => async () => { try { await api('DELETE', p, {}); d.close(); await start(); } catch (x) { d.querySelector('.err').textContent = x.message; } };
-  d.replaceChildren(el(`<form method="dialog"><h2>Test account</h2><p>${backend.demo ? 'This practice page keeps its data private to you. Leaving clears this account, and you can start as a new user or load the sample again.' : `Test number ${esc(me.phone)}. If you leave, you cannot open this account again. Deleting also removes its messages, budgets and entries for good.`}</p><p class="err" role="alert"></p><footer>${backend.demo ? '' : '<button type="button" id="wipe" class="link-btn">Delete my data</button>'}<button>Close</button><button type="button" id="leave" class="primary">Leave account</button></footer></form>`));
-  $('leave').onclick = go('/api/session'); if ($('wipe')) $('wipe').onclick = go('/api/me'); d.showModal();
-};
 // Phones slide the keyboard over the page, so the chat shrinks to the part that is still visible.
 const view = window.visualViewport;
 function fit() {
