@@ -8,11 +8,16 @@ export async function api(method, path, body) {
   if (!r.ok) throw Object.assign(new Error(j.error || 'That did not work. Try again.'), { status: r.status });
   return j;
 }
+// Whether the browser will ask, has allowed or has blocked the microphone. Null when the browser does not say.
+export const micState = async () => { try { return await navigator.permissions.query({ name: 'microphone' }); } catch { return null; } };
 // Starts a recording. onLevel gets loudness from 0 to 1. stop() resolves the message to send, as a small WAV that every AI provider accepts.
 export async function voice({ onLevel }) {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('This browser cannot record voice. Type your message instead.');
-  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { throw new Error('The microphone is not allowed. Allow it in your browser, or type your message.'); }
-  const r = new MediaRecorder(stream), parts = [], ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an); const b = new Uint8Array(an.fftSize);
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) {
+    if (['NotAllowedError', 'SecurityError', 'PermissionDeniedError'].includes(e.name)) throw Object.assign(new Error('The microphone is blocked.'), { blocked: true });
+    throw new Error(e.name === 'NotFoundError' ? 'No microphone was found on this device. Type your message instead.' : 'The microphone did not start. Close other apps that may be using it, then try again.');
+  }
+  const r = new MediaRecorder(stream), parts = [], ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 512; ctx.resume?.().catch(() => {}); ctx.createMediaStreamSource(stream).connect(an); const b = new Uint8Array(an.fftSize);
   const t = setInterval(() => { an.getByteTimeDomainData(b); let s = 0; for (const v of b) s += (v - 128) ** 2; onLevel(Math.min(1, Math.sqrt(s / b.length) / 34)); }, 90);
   r.ondataavailable = e => parts.push(e.data); r.start();
   const end = async () => { clearInterval(t); const done = new Promise(ok => (r.onstop = ok)); if (r.state !== 'inactive') { r.stop(); await done; } stream.getTracks().forEach(x => x.stop()); ctx.close(); };

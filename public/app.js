@@ -101,19 +101,44 @@ $('chat').ondragover = e => e.preventDefault(); $('chat').ondrop = e => { e.prev
 /* voice notes */
 let rec = null; const MAX = 29; // Sarvam accepts up to 30 seconds
 const recording = on => { $('rec').hidden = !on; $('send').hidden = on; };
+// The browser shows its own Allow question only once, so we explain first. If it was blocked before, only the user can turn it back on.
+let micOk = false;
+function micSheet(html) {
+  const d = $('dlg'); d.className = 'sheet mic'; d.replaceChildren(el(`<div><span class="ring">${icon('mic')}</span>${html}<footer><button type="button" class="primary" data-go></button><button type="button" data-no></button></footer></div>`));
+  d.onclick = e => { if (e.target === d || e.target.closest('[data-no]')) d.close(); }; return d;
+}
+async function askMic() {
+  if (rec) return; const s = await backend.micState?.();
+  if (!backend.micState || micOk || s?.state === 'granted') return startVoice(); if (s?.state === 'denied') return micHelp();
+  const d = micSheet('<h2>Enable microphone</h2><p>Hisaab uses it only while you record a voice note. When your browser asks, choose <b>Allow</b>.</p>'), go = d.querySelector('[data-go]');
+  go.textContent = 'Enable microphone'; d.querySelector('[data-no]').textContent = 'Not now'; go.onclick = () => { d.close(); startVoice(); }; d.showModal();
+}
+function micSteps() {
+  const u = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1), app = /CriOS/.test(u) ? 'Chrome' : /EdgiOS/.test(u) ? 'Edge' : /FxiOS/.test(u) ? 'Firefox' : '';
+  if (ios && app) return ['Open the <b>Settings</b> app on your phone', `Find <b>${app}</b> in the list of apps`, 'Turn on <b>Microphone</b>', 'Come back here and tap Try again'];
+  if (ios) return ['Tap the page menu button in the address bar', 'Open the <b>website settings</b>', 'Set <b>Microphone</b> to <b>Allow</b>', 'Come back here and tap Try again'];
+  if (/Android/.test(u)) return ['Tap the icon to the left of the web address', 'Tap <b>Permissions</b>, then <b>Microphone</b>', 'Choose <b>Allow</b>', 'Come back here and tap Try again'];
+  if (/Safari/.test(u) && !/Chrome|Chromium/.test(u)) return ['Open the <b>Safari</b> menu at the top of the screen', 'Choose <b>Settings for this website</b>', 'Set <b>Microphone</b> to <b>Allow</b>', 'Come back here and click Try again'];
+  return ['Click the icon to the left of the web address', 'Turn on <b>Microphone</b>, or set it to <b>Allow</b>', 'Come back here and click Try again'];
+}
+async function micHelp() {
+  micOk = false; const d = micSheet(`<h2>Microphone is blocked</h2><p>It was blocked before, so your browser will not ask again. To turn it on:</p><ol>${micSteps().map(x => `<li>${x}</li>`).join('')}</ol>`), go = d.querySelector('[data-go]');
+  go.textContent = 'Try again'; d.querySelector('[data-no]').textContent = 'I will type instead'; go.onclick = () => { d.close(); startVoice(); }; if (!d.open) d.showModal();
+  const s = await backend.micState?.(); if (s) s.onchange = () => { if (s.state === 'granted' && d.open && d.classList.contains('mic')) { d.close(); toast('Microphone is on. Tap it to record.'); } };
+}
 async function startVoice() {
   if (rec) return; rec = {}; const levels = [], w = $('wave'); w.replaceChildren();
   const onLevel = v => { levels.push(v); const i = el('<i></i>'); w.append(i); i.getBoundingClientRect(); i.style.setProperty('--h', Math.max(.08, v)); if (w.children.length > 90) w.firstChild.remove(); };
   const mine = rec;
-  try { const v = await backend.voice({ onLevel, onText: t => { mine.text = t; $('heard').textContent = t; } }); Object.assign(mine, v, { levels, from: Date.now() }); } catch (e) { rec = null; return toast(e.message); }
-  const tick = () => { const s = Math.floor((Date.now() - mine.from) / 1000); if (!mine.text) $('heard').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (s >= MAX) endVoice(true); };
+  try { const v = await backend.voice({ onLevel, onText: t => { mine.text = t; $('heard').textContent = t; } }); Object.assign(mine, v, { levels, from: Date.now() }); } catch (e) { rec = null; return e.blocked ? micHelp() : toast(e.message); }
+  micOk = true; const tick = () => { const s = Math.floor((Date.now() - mine.from) / 1000); if (!mine.text) $('heard').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (s >= MAX) endVoice(true); };
   mine.timer = setInterval(tick, 250); tick(); recording(true);
 }
 async function endVoice(ok) {
   const r = rec; if (!r?.stop || r.ending) return; r.ending = true; clearInterval(r.timer); recording(false);
   try { if (!ok) await r.cancel(); else { const m = await r.stop(), n = 26, l = r.levels; if (m) send(m, { levels: l.length >= 6 ? Array.from({ length: n }, (_, i) => l[Math.floor(i * l.length / n)]) : undefined }); else toast('I did not hear anything. Try again.'); } } catch (e) { toast(e.message); } rec = null;
 }
-$('mic').onclick = startVoice; $('recok').onclick = () => endVoice(true); $('recx').onclick = () => endVoice(false);
+$('mic').onclick = askMic; $('recok').onclick = () => endVoice(true); $('recx').onclick = () => endVoice(false);
 
 /* typing and taps */
 $('text').oninput = () => { const on = !!$('text').value.trim(); if ($('go').hidden === !on) return; $('go').hidden = !on; $('mic').hidden = $('cam').hidden = on; move($(on ? 'go' : 'mic').firstElementChild, [{ transform: 'scale(.4)' }, { transform: 'none' }], 180); };
