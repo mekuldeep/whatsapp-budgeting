@@ -34,6 +34,7 @@ A message goes through the same steps wherever it comes from. The web chat uses 
 - **Bill photos and recordings are used once and not stored.** Only their details are.
 - **The chat may use only what WhatsApp can send:** text, up to 3 buttons, a list of up to 10 rows, or one link button. `tests/whatsapp.test.mjs` checks every reply.
 - **Old buttons stay tappable in WhatsApp,** so each carries a mark of the entry or question it belongs to.
+- **Payment method is asked in the same message** that confirms an expense, and only when it was not typed, because each WhatsApp reply costs money.
 - **A repeated message is answered once.** WhatsApp can deliver the same message twice.
 - **Dates are Indian dates,** wherever the server runs.
 

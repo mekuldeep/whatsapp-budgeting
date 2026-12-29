@@ -96,7 +96,7 @@ test('transfer list: move into a new budget', () => {
   const s = withB(); let r = T(s, 'transfer 500 from food'); limits(r); assert.equal(r.replies[0].list[0].id.split('~')[0], 'ttn'); E.handleAction(s, 'ttn', now); r = T(s, 'New Laptop'); assert.match(txt(r), /Food to New Laptop/); E.handleAction(s, 'tok', now); assert.equal(s.transfers.length, 1); assert.equal(E.findBudget(s, 'New Laptop').kind, 'goal');
 });
 test('old buttons never touch the wrong thing', () => {
-  const s = withB(), a = T(s, 'lunch 100').replies[0].buttons, b = T(s, 'coffee 50').replies[0].buttons;
+  const s = withB(), a = T(s, 'lunch 100 cash').replies[0].buttons, b = T(s, 'coffee 50 cash').replies[0].buttons;
   assert.match(txt(E.handleAction(s, a[0].id, now)), /already undone/); assert.equal(s.entries.length, 2);
   const list = E.handleAction(s, a[1].id, now).replies[0]; assert.match(list.text, /lunch · \*₹100/); E.handleAction(s, list.list.find(x => x.title === 'Coffee').id, now); assert.deepEqual(s.entries.map(e => e.cat), ['Coffee', 'Coffee']);
   T(s, 'undo'); E.handleAction(s, b[0].id, now); assert.equal(s.entries.length, 1); assert.match(txt(E.handleAction(s, b[0].id, now)), /already undone/); assert.equal(s.entries.length, 1);
@@ -131,7 +131,7 @@ test('can I afford it', () => {
   const s = withB(); let r = T(s, 'can i afford a 4K sony headphone ?'); limits(r); assert.equal(s.entries.length, 0);
   assert.match(txt(r), /sony headphone · \*₹4,000\*\nWhich budget/); r = E.handleAction(s, r.replies[0].list.find(x => x.title === 'Food').id, now); limits(r);
   assert.match(txt(r), /Yes, it fits in \*Food\*\. You would have ₹1,000 left/); assert.equal(s.entries.length, 0);
-  T(s, 'okay thanks'); r = E.handleAction(s, r.replies[0].buttons[0].id, now); assert.equal(s.entries[0].amount, 4000); assert.equal(s.entries[0].cat, 'Food'); assert.match(txt(E.handleAction(s, r.replies[0].buttons.find(b => /undo/.test(b.id)).id, now)), /undid/);
+  T(s, 'okay thanks'); r = E.handleAction(s, r.replies[0].buttons[0].id, now); assert.equal(s.entries[0].amount, 4000); assert.equal(s.entries[0].cat, 'Food'); assert.match(txt(E.handleAction(s, r.replies[0].list.find(b => /undo/.test(b.id)).id, now)), /undid/);
   T(s, 'create a Shopping budget of 3000'); r = T(s, 'can i afford a 4K sony headphone ?'); limits(r); assert.match(txt(r), /Not from \*Shopping\* right now\. It has ₹3,000 left, so you are ₹1,000 short/);
   r = E.handleAction(s, r.replies[0].buttons.find(b => /Move/.test(b.title)).id, now); r = E.handleAction(s, r.replies[0].list.find(x => x.title === 'Food').id, now); assert.match(txt(r), /Move \*₹1,000\* from Food to Shopping/); T(s, 'yes');
   r = T(s, 'can i afford a 4K sony headphone ?'); assert.match(txt(r), /Yes, it fits in \*Shopping\*\. You would have ₹0 left/); T(s, 'bought it'); assert.equal(s.entries.at(-1).cat, 'Shopping');
@@ -201,4 +201,26 @@ test('a number answers "Create one?", and a misspelt question is not an expense'
   const s = withB(); T(s, 'shoes 4000'); const r = T(s, '5000'); assert.match(txt(r), /Budget created: \*Shopping\*, ₹5,000/); assert.equal(s.entries.length, 1); T(s, 'undo'); assert.ok(!E.findBudget(s, 'Shopping')); T(s, 'uber 100'); T(s, 'chai 20'); assert.equal(s.entries.length, 3);
   for (const m of ['can i appord shoes for 4000', 'can i aford shoes for 4000 ?', 'can we affrod shoes for 4000', 'can i take shoes for 4000']) { const n = withB(), x = T(n, m); assert.equal(n.entries.length, 0, m); assert.match(txt(x), /shoes · \*₹4,000\*/, m); }
   const n = withB(); T(n, 'can i add 300 for lunch'); assert.equal(n.entries.length, 1);
+});
+test('payment method: read when typed', () => {
+  const got = m => { const s = withB(); T(s, m); return s.entries.map(e => [e.item, e.amount, e.pay || null]); };
+  for (const [m, want] of [['chai 20 paid through UPI', [['chai', 20, 'upi']]], ['paid cash 500 for lunch', [['lunch', 500, 'cash']]], ['credit card se 700 ka petrol', [['petrol', 700, 'credit']]], ['rent 15000 bank transfer', [['rent', 15000, 'bank']]], ['lunch 200 using my debit card', [['lunch', 200, 'debit']]], ['चाय 20 नकद', [['चाय', 20, 'cash']]], ['gpay se 200 recharge', [['recharge', 200, 'upi']]],
+    ['chai 20 cash, auto 80 upi', [['chai', 20, 'cash'], ['auto', 80, 'upi']]], ['credit card bill 5000', [['credit card bill', 5000, null]]], ['birthday card 50', [['birthday card', 50, null]]], ['paid through hdfc credit card 300 lunch', [['lunch', 300, 'credit']]]]) assert.deepEqual(got(m), want, m);
+  const s = withB(); const r = T(s, 'lunch 100 upi'); assert.match(txt(r), /→ Food · UPI/); assert.ok(!/How did you pay/.test(txt(r))); assert.match(r.replies[0].buttons[0].title, /Undo/); limits(r);
+  T(s, 'paid 500 cash'); T(s, 'groceries'); assert.equal(s.entries.at(-1).pay, 'cash'); T(s, 'no thanks'); T(s, '300'); T(s, 'medicine by upi'); assert.deepEqual([s.entries.at(-1).item, s.entries.at(-1).pay], ['medicine', 'upi']); T(s, 'transfer 500 from Food to Coffee'); assert.equal(s.pending.type, 'transfer');
+});
+test('payment method: asked once when not typed', () => {
+  const s = withB(); let r = T(s, 'lunch 100'); limits(r); assert.match(txt(r), /How did you pay\?/); assert.deepEqual(r.replies[0].list.map(x => x.title), ['UPI', 'Credit card', 'Debit card', 'Bank transfer', 'Cash', 'Change budget', 'Undo']);
+  r = E.handleAction(s, r.replies[0].list[0].id, now); limits(r); assert.match(txt(r), /Paid by \*UPI\*/); assert.equal(s.entries[0].pay, 'upi'); E.handleAction(s, r.replies[0].buttons[0].id, now); assert.equal(s.entries.length, 0);
+  T(s, 'lunch 100'); T(s, 'upi'); assert.equal(s.entries[0].pay, 'upi'); T(s, 'coffee 50'); T(s, 'chai 20'); assert.equal(s.entries.length, 3); assert.equal(s.entries[1].pay, undefined); T(s, 'change payment to cash'); assert.equal(s.entries[2].pay, 'cash');
+  r = T(s, 'lunch 150 and coffee 80'); limits(r); E.handleAction(s, r.replies[0].list.find(x => x.title === 'Cash').id, now); assert.deepEqual(s.entries.slice(-2).map(e => e.pay), ['cash', 'cash']);
+  r = T(s, 'uber 90'); assert.ok(!/How did you pay/.test(txt(r))); r = E.handleAction(s, r.replies[0].buttons[0].id, now); r = T(s, '2000'); limits(r); assert.match(txt(r), /Budget created[\s\S]*How did you pay/); T(s, 'cash'); assert.equal(s.entries.at(-1).pay, 'cash');
+  r = T(s, 'medicine 60'); T(s, 'gpay'); assert.equal(s.entries.at(-1).pay, 'upi'); assert.equal(s.pending.type, 'offer');
+});
+test('payment method: summaries, bills, dashboard and AI', () => {
+  const s = withB(); T(s, 'lunch 100 upi'); T(s, 'coffee 50 cash'); T(s, 'dinner 200 credit card'); T(s, 'chai 20'); assert.match(txt(T(s, 'summary today')), /Paid by: Credit card ₹200, UPI ₹100, Cash ₹50, not set ₹20/);
+  assert.match(txt(T(s, 'how much did i spend by upi this month')), /Total UPI: \*₹100\*/); assert.match(txt(T(s, 'cash kharcha is mahine')), /Cash: \*₹50\*/);
+  let r = E.handleIntent(s, { intent: 'bill', shop: 'Cafe', amount: 90, cat: 'Food', pay: 'upi' }, now, 'bill'); assert.equal(s.entries.at(-1).pay, 'upi'); r = E.handleIntent(s, { lang: 'en', intent: 'bill', shop: 'Cafe', amount: 95, cat: 'Food', pay: '__proto__' }, now, 'bill'); assert.equal(s.entries.at(-1).pay, undefined); assert.match(txt(r), /How did you pay/);
+  E.handleIntent(s, { intent: 'expense', lang: 'en', items: [{ item: 'momos', amount: 80, cat: 'Food', pay: 'cash' }] }, now); assert.equal(s.entries.at(-1).pay, 'cash');
+  const e = s.entries[0]; assert.equal(E.applyEdit(s, 'saveEntry', { ...e, pay: 'bank' }, now), 'ok'); assert.equal(s.entries[0].pay, 'bank'); E.applyEdit(s, 'saveEntry', { ...s.entries[0], pay: '' }, now); assert.equal(s.entries[0].pay, null);
 });

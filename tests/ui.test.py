@@ -28,6 +28,7 @@ async def main():
             await g.click('#photo'); await g.click('#takePhoto'); await g.wait_for_selector('dialog [data-s]:not([disabled])'); await g.click('dialog [data-s]'); await g.wait_for_selector('dialog [data-r]:not([hidden])'); await g.wait_for_timeout(300); await g.screenshot(path='/tmp/c2.png')
             await g.click('dialog [data-r]'); await g.click('dialog [data-s]'); await g.wait_for_selector('dialog [data-r]:not([hidden])'); await g.click('dialog [data-s]'); await g.locator('#thread .bot:has-text("472.50")').nth(1).wait_for(); assert await g.evaluate("!document.querySelector('#dlg').open")
             await say('move 500 from Food to Trip', 'Move'); await g.click('#thread button[data-a^="tok"]'); await g.wait_for_selector('#thread .bot:has-text("Moved")'); assert await g.locator('#thread .opts:has([data-a^="tok"]) button:not([disabled])').count() == 0
+            await say('samosa 45', 'How did you pay?'); await g.wait_for_timeout(500); await g.screenshot(path='/tmp/y1.png'); await g.click('#thread .opts:last-child button'); await g.wait_for_timeout(500); await g.screenshot(path='/tmp/y2.png'); await g.click('.sheet [data-id^="pay:upi"]'); await g.wait_for_selector('#thread .bot:has-text("Paid by UPI")')
             await say('dashboard', 'private dashboard link')
             async with c.expect_page() as n: await g.click('#thread .opts a')
             d = await n.value; await d.wait_for_selector('.bw .br'); assert '#' not in d.url and 'more minutes' in await d.inner_text('#left')
@@ -36,6 +37,7 @@ async def main():
             await d.click('#toast button'); await d.wait_for_selector('.bw .br:has-text("Gym")', state='detached')
             await d.fill('#q', 'gulmohar'); await d.wait_for_timeout(100); assert await d.locator('#list .er').count() == 2; await d.fill('#q', '')
             await d.set_viewport_size({'width': 390, 'height': 780}); await d.wait_for_timeout(900); await d.screenshot(path='/tmp/u4.png'); assert await d.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            await d.fill('#q', 'samosa'); await d.wait_for_selector('#list .er:has-text("UPI")'); await d.click('#list .er button'); await d.select_option('#f-pay', 'cash'); await d.screenshot(path='/tmp/y3.png'); await d.click('dialog .primary'); await d.wait_for_selector('#list .er:has-text("Cash")')
             await d.reload(); await d.wait_for_selector('.bw .br')
             x = await c.new_page(); await x.goto('http://localhost:8137/dashboard#not-a-real-link'); await x.wait_for_selector('h1:has-text("expired")')
             await say('transfer budget', 'which budget'); await g.click('#thread .opts:last-child button'); await g.wait_for_timeout(500); await g.screenshot(path='/tmp/w3.png'); await g.click('.sheet [data-id]'); await g.wait_for_selector('#thread .bot:has-text("to where")')
