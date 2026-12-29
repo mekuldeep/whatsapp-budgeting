@@ -77,4 +77,4 @@ export async function voice({ onText, onLevel }) {
   return { cancel: end, stop: async () => { await end(); const heard = (said.trim() || last.trim()).slice(0, 500); return heard ? { type: 'audio', heard } : null; } };
 }
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ draft: document.getElementById('text').value })); if (hot?.data?.draft) { const t = document.getElementById('text'); t.value = hot.data.draft; queueMicrotask(() => t.dispatchEvent(new Event('input'))); }
-document.getElementById('more').before(document.createElement('claude-share'));
+document.getElementById('bar').append(document.createElement('claude-share'));
