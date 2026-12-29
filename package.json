@@ -11,7 +11,7 @@
     "dev": "node --watch src/start.js",
     "migrate": "node src/migrate.js",
     "test": "node --test",
-    "test:ui": "python3 tests/ui.test.py",
+    "test:ui": "python3 tests/ui.test.py && python3 tests/family.ui.test.py",
     "check:ai": "node scripts/check-ai.mjs",
     "test:cloudflare": "node tests/cloudflare-check.mjs",
     "deploy": "wrangler deploy"

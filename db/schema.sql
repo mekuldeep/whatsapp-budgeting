@@ -41,6 +41,9 @@ create table if not exists messages (
   primary key (user_id, client_id)
 );
 create index if not exists messages_seq on messages (user_id, seq);
+create table if not exists waiting ( -- family invites for a number that has no account yet
+  phone text not null, id text not null, body jsonb not null, at timestamptz not null default now(), primary key (phone, id)
+);
 create table if not exists tokens (      -- only a hash is stored, so a leaked table opens nothing
   hash text primary key, user_id uuid not null references users on delete cascade,
   kind text not null check (kind in ('session', 'dashboard')), expires_at timestamptz not null
@@ -57,3 +60,4 @@ alter table transfers enable row level security;
 alter table messages enable row level security;
 alter table tokens enable row level security;
 alter table ai_usage enable row level security;
+alter table waiting enable row level security;

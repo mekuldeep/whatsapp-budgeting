@@ -33,4 +33,4 @@ export function toWhatsApp(reply, { to, dashboardUrl }) {
   return all.map(plain);
 }
 // Shown by WhatsApp to someone opening the chat for the first time. Up to 4, each up to 80 characters, no emoji.
-export const ICE_BREAKERS = ['coffee 120', 'Create a Food budget of ₹5,000', 'is mahine kitna kharcha hua', 'help'];
+export const ICE_BREAKERS = ['coffee 120', 'Create a Food budget of ₹5,000', 'Add family member', 'help'];

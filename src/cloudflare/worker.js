@@ -14,10 +14,33 @@ export class Account extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     const ai = createAI({ cloudflareAI: env.AI, claudeKey: env.ANTHROPIC_API_KEY, claudeModel: env.CLAUDE_MODEL || 'claude-haiku-5-5', sarvamKey: env.SARVAM_API_KEY, geminiKey: env.GEMINI_API_KEY, geminiModel: env.GEMINI_MODEL || 'gemini-3.5-flash-lite' });
-    const service = createService({ store: objectStore(ctx.storage), ai, aiDailyLimit: +env.AI_DAILY_LIMIT || 50, prefix: ctx.id.toString() + '_', shift: INDIA });
+    this.store = objectStore(ctx.storage);
+    const service = createService({ store: this.store, ai, aiDailyLimit: +env.AI_DAILY_LIMIT || 50, prefix: ctx.id.toString() + '_', shift: INDIA, net: network(env, ctx.id.toString()) });
+    this.service = service;
     this.api = createApi({ service, accessCode: env.APP_ACCESS_CODE, production: true });
   }
-  fetch(req) { return this.api(req); }
+  async fetch(req) { const r = await this.api(req); if (req.method === 'POST') { await this.known().catch(e => console.error('Number not registered yet:', e.message)); await this.retry(); } return r; }
+  // Accounts made before family sharing existed register their number on their next message.
+  async known() {
+    if (await this.ctx.storage.get('known')) return; let phone; try { phone = this.store.load()?.user.phone; } catch { /* no account */ } if (!phone) return;
+    const me = this.ctx.id.toString(); for (const ev of await this.env.PHONES.getByName(phone).join(me, true)) await this.service.receive('me', ev); await this.ctx.storage.put('known', true);
+  }
+  // Called by another person's object, never from the internet.
+  receive(ev) { return this.service.receive('me', ev); }
+  async retry() { if (!(await this.waiting())) return; if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 60000); }
+  waiting() { if (this.service.posting.get('me') === 0) return false; try { return this.store.load()?.outbox?.length > 0; } catch { return false; } }
+  async alarm() { if (this.waiting() && !(await this.service.flush('me'))) await this.ctx.storage.setAlarm(Date.now() + 10 * 60000); }
+}
+// One small object for each phone number: which account uses it, and invites waiting for it.
+export class Phone extends DurableObject {
+  async find() { return (await this.ctx.storage.get('account')) || null; }
+  async hold(ev) { const w = (await this.ctx.storage.get('waiting')) || []; if (!w.some(x => x.id === ev.id)) await this.ctx.storage.put('waiting', [...w, ev].slice(-20)); }
+  async join(account, onlyIfFree) { const now = await this.ctx.storage.get('account'); if (onlyIfFree && now && now !== account) return []; const w = (await this.ctx.storage.get('waiting')) || []; await this.ctx.storage.put('account', account); await this.ctx.storage.delete('waiting'); return w; }
+  async leave(account) { if ((await this.ctx.storage.get('account')) === account) await this.ctx.storage.delete('account'); }
+}
+function network(env, me) {
+  const phone = p => env.PHONES.getByName(p);
+  return { address: () => me, find: p => phone(p).find(), hold: (p, ev) => phone(p).hold(ev), join: (p, account) => phone(p).join(account), leave: (p, account) => phone(p).leave(account), send: (account, ev) => env.ACCOUNTS.get(env.ACCOUNTS.idFromString(account)).receive(ev) };
 }
 
 function objectFor(env, secret) {

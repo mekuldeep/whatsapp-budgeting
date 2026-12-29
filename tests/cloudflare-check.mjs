@@ -9,10 +9,10 @@ let log = ''; p.stdout.on('data', d => (log += d)); p.stderr.on('data', d => (lo
 const call = async (method, path, body, headers = {}) => { const r = await fetch(url + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }); return { status: r.status, set: r.headers.get('set-cookie'), headers: r.headers, ...(await r.json().catch(() => ({}))) }; };
 let n = 0; const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);
 const text = r => { assert.equal(r.status, 200, JSON.stringify(r)); return r.replies.map(x => x.text).join('\n'); };
-const user = async () => { const r = await call('POST', '/api/session', { phone: '9000000000', code }); assert.equal(r.status, 200, JSON.stringify(r)); assert.match(r.set, /HttpOnly; SameSite=Strict.*Secure/); return { cookie: r.set.split(';')[0] }; };
+const user = async (phone = '9000000000') => { const r = await call('POST', '/api/session', { phone, code }); assert.equal(r.status, 200, JSON.stringify(r)); assert.match(r.set, /HttpOnly; SameSite=Strict.*Secure/); return { cookie: r.set.split(';')[0] }; };
 try {
   for (let i = 0; ; i++) { try { if ((await fetch(url + '/api/health')).ok) break; } catch { /* starting */ } if (i > 120) throw new Error('The simulator did not start.\n' + log); await new Promise(r => setTimeout(r, 500)); }
-  for (const f of ['/', '/dashboard', '/app.js', '/engine.js', '/styles.css']) { const r = await fetch(url + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-security-policy') || '', /default-src 'none'/, f); }
+  for (const f of ['/', '/dashboard', '/app.js', '/engine.js', '/family.js', '/styles.css']) { const r = await fetch(url + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-security-policy') || '', /default-src 'none'/, f); }
   for (const f of ['/.env', '/src/config.js', '/wrangler.jsonc', '/_headers']) assert.equal((await fetch(url + f)).status, 404, f);
   assert.deepEqual([(await call('GET', '/api/me')).needsCode, (await call('POST', '/api/session', { phone: '9000000000', code: 'wrong' })).status], [true, 403]);
   const a = await user(), b = await user();
@@ -26,6 +26,13 @@ try {
   const e = await call('POST', '/api/dashboard', { op: 'saveEntry', data: { id: d.entries[0].id, item: 'Latte', amount: 20.5, cat: 'Coffee', day: today } }, h); assert.equal(e.result, 'ok'); assert.match(text(await send(a, 'coffee budget')), /₹858.50/);
   assert.equal((await call('GET', '/api/dashboard', null, { authorization: 'Bearer ' + t.slice(0, -1) + (t.endsWith('A') ? 'B' : 'A') })).status, 401); assert.equal((await call('GET', '/api/dashboard', null, { authorization: 'Bearer ' + 'a'.repeat(64) + '_x' })).status, 401);
   assert.equal((await call('GET', '/api/me', null, { cookie: 'hisaab=' + t })).signedIn, false); assert.ok(!JSON.stringify((await call('GET', '/api/me', null, a)).history).includes(t));
+  // family: an invite waits for a number with no account, then two people share an expense
+  const press = async (h, r, title) => { const x = r.replies.flatMap(z => z.buttons || []).find(z => z.title === title); assert.ok(x, title + ' in ' + JSON.stringify(r)); return send(h, { type: 'action', action: x.id }); }, notes = async (h, after = 0) => { const z = await call('GET', '/api/updates?after=' + after, null, h); assert.equal(z.status, 200); return z.notes; };
+  const m = await user('9812345678'); await send(m, 'add my brother 9856476548 in this chat'); await press(m, await send(m, 'Rahul'), 'Send invite');
+  const v = await user('9856476548'); let got = await notes(v); assert.match(got[0].replies[0].text, /Rahul[\s\S]*wants to add you/); await press(v, got[0], 'Accept'); assert.match((await notes(m))[0].replies[0].text, /accepted/);
+  await send(m, 'electricity bill 5000 upi'); assert.match(text(await press(m, await send(m, 'send 50 percent to bhai, message: pay by Friday'), 'Yes, share')), /owes you ₹2,500/);
+  got = await notes(v, got[0].seq); assert.equal(got.length, 1); assert.match(got[0].replies[0].text, /Rahul[\s\S]*electricity bill[\s\S]*₹2,500[\s\S]*pay by Friday/); assert.match(text(await send(v, 'summary this month')), /₹2,500/); assert.ok((await call('GET', '/api/me', null, v)).history.some(z => z.body.type === 'note'));
+  await press(v, got[0], 'Not mine'); assert.match(text(await send(m, 'summary this month')), /₹5,000/); assert.equal((await call('DELETE', '/api/me', {}, v)).status, 200); assert.match((await notes(m)).at(-1).replies[0].text, /Brother/); assert.equal((await call('GET', '/api/updates?after=0')).status, 401);
   assert.match(text(await send(a, { type: 'image', mime: 'image/jpeg', data: 'A'.repeat(3e6) })), /nothing was saved/); assert.match(text(await send(a, { type: 'audio', mime: 'audio/wav', data: 'AAAA' })), /nothing was saved/); // the keys are fake
   assert.equal((await call('DELETE', '/api/me', {}, a)).status, 200); assert.equal((await call('GET', '/api/me', null, a)).signedIn, false); assert.equal((await call('GET', '/api/me', null, b)).signedIn, true);
   let last; for (let i = 0; i < 14; i++) last = await call('POST', '/api/session', { phone: '9000000000', code: 'wrong' }); assert.equal(last.status, 429);

@@ -11,10 +11,12 @@ export async function loadState(q, userId, lock) {
   const transfers = await q('select id, at, from_id as "from", to_id as "to", amount::float8 as amount, from_month as "fromMonth", to_month as "toMonth" from transfers where user_id = $1', [userId]);
   const num = x => +x.id.slice(1), order = (a, b) => num(a) - num(b), iso = x => ({ ...x, at: new Date(x.at).toISOString() });
   return {
-    ...newState(u.id, new Date(u.created_at)), ...u.meta, user: { id: u.id, welcomed: false, ...u.meta.user }, lang: u.lang, links: [],
+    ...newState(u.id, new Date(u.created_at)), ...u.meta, user: { id: u.id, welcomed: false, ...u.meta.user, phone: u.phone }, lang: u.lang, links: [],
     budgets: budgets.map(({ log, ...b }) => (log ? { ...b, log } : b)).sort(order), entries: entries.map(iso).sort(order), transfers: transfers.map(iso).sort(order),
   };
 }
+// Everything about an account that is not in its own table.
+export const metaOf = s => ({ seq: s.seq, undo: s.undo, learned: s.learned, pending: s.pending, family: s.family, shares: s.shares, outbox: s.outbox, seen: s.seen, invites: s.invites, user: { welcomed: s.user.welcomed, name: s.user.name, inv: s.user.inv } });
 export const snapshot = s => JSON.parse(JSON.stringify({ budgets: s.budgets, entries: s.entries, transfers: s.transfers }));
 
 export async function saveState(q, userId, before, s) {
@@ -30,7 +32,7 @@ export async function saveState(q, userId, before, s) {
     on conflict (user_id, id) do update set day = excluded.day, item = excluded.item, amount = excluded.amount, cat = excluded.cat, pay = excluded.pay`, [userId, e.id, e.day, e.at, e.item, e.amount, e.cat, e.source, e.pay || null]);
   for (const t of d.transfers.put) await q(`insert into transfers (user_id, id, at, from_id, to_id, amount, from_month, to_month) values ($1,$2,$3::timestamptz,$4,$5,$6,$7,$8)
     on conflict (user_id, id) do nothing`, [userId, t.id, t.at, t.from, t.to, t.amount, t.fromMonth, t.toMonth]);
-  await q('update users set lang = $2, meta = $3::jsonb where id = $1', [userId, s.lang, JSON.stringify({ seq: s.seq, undo: s.undo, learned: s.learned, pending: s.pending, user: { welcomed: s.user.welcomed } })]);
+  await q('update users set lang = $2, meta = $3::jsonb where id = $1', [userId, s.lang, JSON.stringify(metaOf(s))]);
 }
 
 export function pgStore(db) {
@@ -69,10 +71,19 @@ export function pgStore(db) {
       return claimed ? {} : { busy: true };
     },
     finish: (userId, id, replies) => db.query('update messages set replies = $3::jsonb where user_id = $1 and client_id = $2', [userId, id, JSON.stringify(replies)]),
+    note: (userId, id, replies) => db.query("insert into messages (user_id, client_id, body, replies) values ($1,$2,'{\"type\":\"note\"}'::jsonb,$3::jsonb) on conflict do nothing", [userId, id, JSON.stringify(replies)]),
+    notes: (userId, after) => db.query("select seq::int as seq, replies, created_at as at from messages where user_id = $1 and seq > $2 and body->>'type' = 'note' order by seq limit 50", [userId, after]),
+    // How accounts reach each other. A web number is not verified, so the newest account that gave it is used.
+    net: {
+      find: async phone => (await db.query('select id from users where phone = $1 order by created_at desc limit 1', [phone]))[0]?.id || null,
+      hold: (phone, ev) => db.query('insert into waiting (phone, id, body) values ($1,$2,$3::jsonb) on conflict do nothing', [phone, ev.id, JSON.stringify(ev)]),
+      join: async phone => (await db.query('delete from waiting where phone = $1 returning body', [phone])).map(r => r.body),
+      leave: async () => {}, address: userId => userId, send: null, // on Postgres the service delivers to the other account itself
+    },
     drop: (userId, id) => db.query('delete from messages where user_id = $1 and client_id = $2', [userId, id]),
     async me(userId) {
       const [u] = await db.query('select phone from users where id = $1', [userId]); if (!u) return null;
-      const rows = await db.query('select body, replies, created_at as at from messages where user_id = $1 and replies is not null order by seq desc limit 40', [userId]);
+      const rows = await db.query('select seq::int as seq, body, replies, created_at as at from messages where user_id = $1 and replies is not null order by seq desc limit 40', [userId]);
       return { phone: u.phone, history: rows.reverse() };
     },
     erase: userId => db.query('delete from users where id = $1', [userId]),

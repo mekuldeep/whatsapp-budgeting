@@ -1,6 +1,7 @@
 // The same jobs as src/store.js, for one user's own SQLite database inside a Durable Object. Every call here is synchronous,
 // so nothing can come between reading an account and saving it.
 import { newState } from '../core/engine.js';
+import { metaOf } from '../store.js';
 
 const KINDS = ['budgets', 'entries', 'transfers'];
 export function objectStore(storage) {
@@ -18,7 +19,7 @@ export function objectStore(storage) {
   const addToken = t => q('insert into tokens (hash, kind, expires_at) values (?, ?, ?)', t.hash, t.kind, t.expires.getTime());
   function load() {
     const [u] = exists() ? q('select * from account') : []; if (!u) return null;
-    const meta = JSON.parse(u.meta), s = { ...newState(u.id, new Date(u.created_at)), ...meta, user: { id: u.id, welcomed: false, ...meta.user }, lang: u.lang, links: [] };
+    const meta = JSON.parse(u.meta), s = { ...newState(u.id, new Date(u.created_at)), ...meta, user: { id: u.id, welcomed: false, ...meta.user, phone: u.phone }, lang: u.lang, links: [] };
     for (const k of KINDS) s[k] = [];
     for (const r of q('select kind, body from records')) s[r.kind].push(JSON.parse(r.body));
     for (const k of KINDS) s[k].sort((a, b) => a.id.slice(1) - b.id.slice(1));
@@ -30,7 +31,7 @@ export function objectStore(storage) {
       for (const id of before[k].keys()) if (!now.has(id)) q('delete from records where kind = ? and id = ?', k, id);
       for (const [id, body] of now) if (before[k].get(id) !== body) q('insert into records (kind, id, body) values (?, ?, ?) on conflict (kind, id) do update set body = excluded.body', k, id, body);
     }
-    q('update account set lang = ?, meta = ?', s.lang, JSON.stringify({ seq: s.seq, undo: s.undo, learned: s.learned, pending: s.pending, user: { welcomed: s.user.welcomed } }));
+    q('update account set lang = ?, meta = ?', s.lang, JSON.stringify(metaOf(s)));
   }
   return {
     createUser: (id, phone, t, now) => storage.transactionSync(() => {
@@ -58,11 +59,13 @@ export function objectStore(storage) {
       q('insert into messages (client_id, body, at) values (?, ?, ?)', id, JSON.stringify(body), Date.now()); return {};
     },
     finish: (_, id, replies) => { if (exists()) q('update messages set replies = ? where client_id = ?', JSON.stringify(replies), id); },
+    note: (_, id, replies) => { q('insert into messages (client_id, body, replies, at) values (?, ?, ?, ?) on conflict (client_id) do nothing', id, '{"type":"note"}', JSON.stringify(replies), Date.now()); },
+    notes: (_, after) => (exists() ? q("select seq, replies, at from messages where seq > ? and body = '{\"type\":\"note\"}' order by seq limit 50", after).map(r => ({ seq: r.seq, replies: JSON.parse(r.replies), at: new Date(r.at).toISOString() })) : []),
     drop: (_, id) => { if (exists()) q('delete from messages where client_id = ?', id); },
     me() {
       const [u] = exists() ? q('select phone from account') : []; if (!u) return null;
-      const rows = q('select body, replies, at from messages where replies is not null order by seq desc limit 40');
-      return { phone: u.phone, history: rows.reverse().map(r => ({ body: JSON.parse(r.body), replies: JSON.parse(r.replies), at: new Date(r.at).toISOString() })) };
+      const rows = q('select seq, body, replies, at from messages where replies is not null order by seq desc limit 40');
+      return { phone: u.phone, history: rows.reverse().map(r => ({ seq: r.seq, body: JSON.parse(r.body), replies: JSON.parse(r.replies), at: new Date(r.at).toISOString() })) };
     },
     async erase() { await storage.deleteAll(); ready = false; },
   };

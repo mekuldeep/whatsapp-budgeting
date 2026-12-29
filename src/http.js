@@ -31,6 +31,10 @@ export function createApi({ service, accessCode = '', production = false, limite
       const w = await service.whoIs(sessionOf(req), 'session'), me = w && await service.me(w.userId);
       return json(me ? { signedIn: true, ...me } : { signedIn: false, needsCode: !!accessCode });
     }
+    if (at === 'GET /api/updates') { // new messages from family members
+      const w = await service.whoIs(sessionOf(req), 'session'); if (!w) throw fail(401, 'Please start again.');
+      return json(await service.updates(w.userId, Math.max(0, parseInt(new URL(req.url).searchParams.get('after'), 10) || 0)));
+    }
     if (at === 'POST /api/session') {
       const b = await body(req);
       if (accessCode) {

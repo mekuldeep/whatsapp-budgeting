@@ -15,6 +15,8 @@ This is the MVP: a web chat that works like the planned WhatsApp bot, with a ser
 
 Transfer budget changes budget amounts only. No real money moves.
 
+Family: "add my brother 98xxxxxx10" sends an invite, and "send 50 percent to bhai" shares the last expense with them after they accept. Hisaab keeps track of who owes whom.
+
 ## Run it
 
 You need Node.js 20, 22 or 24. The project suggests 22 in `.nvmrc`. With [nvm](https://github.com/nvm-sh/nvm), `nvm use` picks that version in the current terminal and leaves your other versions alone.

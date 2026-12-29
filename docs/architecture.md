@@ -13,6 +13,7 @@ A message goes through the same steps wherever it comes from. The web chat uses 
 | Path | Purpose |
 | --- | --- |
 | `src/core/engine.js` | Language rules, budget maths and replies; no network or database |
+| `src/core/family.js` | Family members, shared expenses, money owed; no network or database |
 | `src/service.js` | Accounts, messages, dashboard changes and limits |
 | `src/http.js` | Web API, shared by Node and Cloudflare |
 | `src/server.js` | Runs the API and pages on Node |
@@ -52,3 +53,11 @@ A voice note goes to Sarvam for the words, then through the same rules as typed 
 - Saved bill photos, family sharing and an admin page
 
 Each message loads all of a user's entries. That is fine for thousands of entries per person, and should be changed to load by month before heavy use.
+
+## Family sharing
+
+- Each person keeps a separate account. An account never reads another one. It puts events (invite, share, refuse, paid back) in its own `outbox`, and the service delivers them to the other account, which updates its own books and shows a message.
+- Every event has an id, and an account handles each id once, so a repeated delivery does nothing. Events from an account that was not accepted as a member are ignored.
+- On Cloudflare, a `Phone` object for each number remembers its account and holds invites for numbers that have not joined yet. Undelivered events are retried by an alarm. On Postgres, the `waiting` table holds the invites.
+- The web chat asks `GET /api/updates?after=` for new messages every 5 seconds while the page is open. With WhatsApp these become normal messages, and need an approved template when the person has not written in the last 24 hours.
+- Web test numbers are not verified: the newest account that gave a number receives its invites. WhatsApp numbers are verified by WhatsApp.

@@ -164,7 +164,7 @@ document.addEventListener('click', e => {
   if (a && !a.disabled) { const o = a.closest('.opts'); lock(o, a); send({ type: 'action', action: a.dataset.a, title: a.textContent }, {}, o); }
 });
 if (backend.demo) $('attach').append(el('<button type="button" role="menuitem" data-x="#bill"><svg class="i"><use href="#i-list"/></svg>Use a sample bill</button>'));
-const STARTERS = ['coffee 120', 'Create a Food budget of ₹5,000', 'is mahine kitna kharcha hua', 'help']; // WhatsApp also shows up to four of these in a new chat
+const STARTERS = ['coffee 120', 'Create a Food budget of ₹5,000', 'Add family member', 'help']; // WhatsApp also shows up to four of these in a new chat
 function sampleBill() {
   const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 520; c.height = 640; g.fillStyle = '#fdfdfb'; g.fillRect(0, 0, 520, 640); g.fillStyle = '#222';
   const t = (s, x, y, f = 22, a = 'left') => { g.font = `${f}px monospace`; g.textAlign = a; g.fillText(s, x, y); };
@@ -184,13 +184,27 @@ function fit() {
   c.style.height = open ? view.height + 'px' : ''; c.style.top = open ? view.offsetTop + 'px' : ''; if (open) toEnd();
 }
 view?.addEventListener('resize', fit); view?.addEventListener('scroll', fit);
+// Messages from family members. WhatsApp delivers these by itself; here the page asks for them while it is open.
+let seen = 0, timer = null, active = Date.now();
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { const idle = Date.now() - active > 120000; active = Date.now(); if (idle) look(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { active = Date.now(); look(); } });
+function watch() { clearTimeout(timer); if (!backend.demo) timer = setTimeout(look, Date.now() - active > 120000 ? 30000 : 5000); }
+async function look() {
+  clearTimeout(timer); if (document.hidden || $('chat').hidden || backend.demo) return watch();
+  try {
+    const { notes } = await api('GET', '/api/updates?after=' + seen);
+    for (const n of notes) { if (n.seq <= seen) continue; seen = n.seq; queue = queue.then(async () => { last = last === 'bot' ? '' : last; for (const r of n.replies) { addReply(r, n.at, true); await wait(calm.matches ? 0 : 240); } }); }
+  } catch (e) { if (e.status === 401) return; }
+  watch();
+}
 async function start() {
   me = await api('GET', '/api/me'); document.body.classList.remove('loading'); const on = me.signedIn; $('join').hidden = on; $('chat').hidden = !on; $('codeBox').hidden = !me.needsCode; $('useSample').hidden = !backend.demo;
   if (!on) return;
   last = day = ''; $('thread').replaceChildren();
   for (const h of me.history) {
     if (h.body.type === 'action') { const id = h.body.action, o = [...$('thread').querySelectorAll('.opts')].findLast(x => x.querySelector(`[data-a="${CSS.escape(id)}"]`) || (x.dataset.ids && JSON.parse(x.dataset.ids).includes(id))); if (o) lock(o, o.querySelector(`[data-a="${CSS.escape(id)}"]`) || o.firstChild); }
-    addMine(h.body, h.at); h.replies.forEach(r => addReply(r, h.at)); }
+    if (h.body.type !== 'note') addMine(h.body, h.at); h.replies.forEach(r => addReply(r, h.at)); }
+  seen = Math.max(0, ...me.history.map(h => h.seq || 0)); watch();
   if (!me.history.length) $('thread').append(el(`<div class="opts starters">${STARTERS.map(t => `<button data-x="${esc(t)}">${esc(t)}</button>`).join('')}</div>`));
   toEnd(); requestAnimationFrame(() => toEnd());
 }

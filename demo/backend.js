@@ -38,6 +38,18 @@ async function ask(prompt, images) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 60000); try { return await s.json(prompt, { signal: c.signal, modelTier: 'default', cache: false, ...(images && { images }) }); } finally { clearTimeout(t); }
 }
 const why = (e, bill) => (e?.code === 'rate_limited' ? 'The AI has reached its usage limit. Try again in a few minutes.' : ['none', 'not_granted'].includes(e?.code) ? (bill ? 'Bill reading is not available here. Type it instead, such as "dinner 450".' : null) : 'The AI did not answer, so nothing was saved. Try again.');
+// There is only one person here, so family members are played by the page: they accept, and answer a shared expense or a payment.
+const label = (name, r) => ({ ...r, text: `(What ${name} sees)\n${r.text}`, buttons: undefined, list: undefined });
+function family() {
+  const out = [];
+  for (let n = 0; n < 6 && state.outbox?.length; n++) for (const { to, ...ev } of state.outbox.splice(0)) {
+    const phone = to.phone || String(to.account).replace('demo-', ''), account = 'demo-' + phone, f = state.family.find(x => x.phone === phone), name = f?.name || 'They', back = b => out.push(...E.receive(state, { id: crypto.randomUUID(), account, phone, name, ...b }, now()));
+    const seen = { invite: `${ev.name} (${state.user.phone || state.user.id}) wants to add you to their family. [Accept] [Decline]`, share: `*${ev.name}* shared an expense with you: ${ev.item}\nYour part: *${E.rupees(ev.amount || 0)}* of ${E.rupees(ev.total || 0)}${ev.note ? `\n${ev.name} says: “${ev.note}”` : ''}`, note: `*${ev.name}*: “${ev.note}”` }[ev.type];
+    if (seen) out.push(label(name, { text: seen }));
+    if (ev.type === 'invite') back({ type: 'accepted', code: ev.code, name: '' }); else if (ev.type === 'claim') back({ type: 'settled', amount: ev.amount });
+  }
+  return out;
+}
 async function handle(m) {
   if (m.type === 'action') return E.handleAction(state, m.action, now()).replies;
   if (m.type === 'image') {
@@ -53,7 +65,7 @@ export async function api(method, path, body = {}) {
   if (at === 'GET /api/me') return state ? { signedIn: true, sample: state.user.id === 'sample', phone: state.user.id === 'sample' ? 'Sample account' : state.user.id, history: structuredClone(history) } : { signedIn: false };
   if (at === 'POST /api/session') { const n = String(body.phone || '').replace(/\D/g, ''); if (!body.sample && n.length !== 10) throw err(400, 'Enter a 10-digit test number.'); state = body.sample ? E.sampleState(now()) : E.newState(n, now()); history = []; save(); return { ok: true }; }
   if (!state) throw err(401, 'Start again.');
-  if (at === 'POST /api/message') { const replies = E.compact(await handle(body)), { data, id, ...b } = body; history.push({ body: b, replies: replies.map(({ link, ...r }) => (link ? { ...r, link: { title: link.title, old: true } } : r)), at: now().toISOString() }); save(); return { replies: structuredClone(replies) }; }
+  if (at === 'POST /api/message') { const replies = E.compact([...await handle(body), ...family()]), { data, id, ...b } = body; history.push({ body: b, replies: replies.map(({ link, ...r }) => (link ? { ...r, link: { title: link.title, old: true } } : r)), at: now().toISOString() }); save(); return { replies: structuredClone(replies) }; }
   if (at === 'GET /api/dashboard') return structuredClone(books());
   if (at === 'POST /api/dashboard') { const result = E.applyEdit(state, body.op, body.data || {}, now()); save(); return { result, ...structuredClone(books()) }; }
   if (at === 'DELETE /api/session') { state = null; history = []; save(); return { ok: true }; }

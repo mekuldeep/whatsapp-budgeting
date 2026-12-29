@@ -16,7 +16,7 @@ before(async () => {
 });
 after(async () => { server.close(); server.closeAllConnections(); await db.close(); });
 const call = async (method, path, body, headers = {}) => { const r = await fetch(url + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }); return { status: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0], raw: r.headers.get('set-cookie'), ...(await r.json().catch(() => ({}))) }; };
-const user = async () => { const r = await call('POST', '/api/session', { phone: '90000 00000', code: 'team-code-1' }); assert.equal(r.status, 200); return { cookie: r.cookie }; };
+const user = async (phone = '90000 00000') => { const r = await call('POST', '/api/session', { phone, code: 'team-code-1' }); assert.equal(r.status, 200); return { cookie: r.cookie }; };
 const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);
 const text = r => r.replies.map(x => x.text).join('\n');
 
@@ -74,4 +74,11 @@ test('Sarvam-style voice: rules read the words first, then the text AI', async (
     ai.voice = async () => ({ heard: 'bhai woh wala likh lena jo socha tha', heardOnly: true }); assert.match(text(await send(u, v)), /₹80/); assert.equal(asked, 1);
     delete ai.text; assert.match(text(await send(u, v)), /didn't understand|Samajh nahi/); assert.match(text(await send(u, 'summary today')), /₹130\*/);
   } finally { Object.assign(ai, old); }
+});
+
+test('family: an invite waits for a new number, and a shared expense reaches the other account', async () => {
+  const press = (h, r, title) => send(h, { type: 'action', action: r.replies.flatMap(z => z.buttons || []).find(z => z.title === title).id }), notes = async (h, after = 0) => (await call('GET', '/api/updates?after=' + after, null, h)).notes;
+  const m = await user('9812345678'); await send(m, 'add my brother 9856476548 in this chat'); await press(m, await send(m, 'Rahul'), 'Send invite'); const v = await user('9856476548'); let got = await notes(v); assert.match(got[0].replies[0].text, /wants to add you/); await press(v, got[0], 'Accept'); assert.match((await notes(m))[0].replies[0].text, /accepted/);
+  await send(m, 'electricity bill 5000 upi'); await press(m, await send(m, 'send 50 percent to bhai'), 'Yes, share'); got = await notes(v, got[0].seq); assert.match(got[0].replies[0].text, /Your part: \*₹2,500\*/); assert.match(text(await send(v, 'summary this month')), /₹2,500/);
+  assert.equal((await notes(v, got[0].seq)).length, 0); await send(m, 'undo'); assert.match((await notes(v, got[0].seq))[0].replies[0].text, /took back/); const w = await user('9000000001'); assert.equal((await notes(w)).length, 0); assert.equal((await call('GET', '/api/updates?after=0')).status, 401);
 });

@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { readFile } from 'node:fs/promises';
 import { createApi, HEADERS } from './http.js';
 
-const FILES = { '/': ['public/index.html', 'text/html'], '/dashboard': ['public/dashboard.html', 'text/html'], '/styles.css': ['public/styles.css', 'text/css'], '/engine.js': ['src/core/engine.js', 'text/javascript'] };
+const FILES = { '/': ['public/index.html', 'text/html'], '/dashboard': ['public/dashboard.html', 'text/html'], '/styles.css': ['public/styles.css', 'text/css'], '/engine.js': ['src/core/engine.js', 'text/javascript'], '/family.js': ['src/core/family.js', 'text/javascript'] };
 for (const f of ['app', 'backend', 'dashboard', 'link', 'ui']) FILES[`/${f}.js`] = [`public/${f}.js`, 'text/javascript'];
 
 export function createHandler({ service, accessCode = '', production = false }) {
@@ -16,13 +16,13 @@ export function createHandler({ service, accessCode = '', production = false }) 
   const api = createApi({ service, accessCode, production, limiter });
   return async (req, res) => {
     try {
-      const path = new URL(req.url, 'http://x').pathname, f = req.method === 'GET' && Object.hasOwn(FILES, path) && FILES[path];
+      const at = new URL(req.url, 'http://x'), path = at.pathname, f = req.method === 'GET' && Object.hasOwn(FILES, path) && FILES[path];
       if (f) {
         const data = await readFile(new URL('../' + f[0], import.meta.url));
         res.writeHead(200, { ...HEADERS, 'content-type': f[1] + '; charset=utf-8', 'cache-control': 'no-cache' }); return res.end(data);
       }
       const has = !['GET', 'HEAD'].includes(req.method);
-      const r = await api(new Request('http://x' + path, { method: req.method, headers: Object.entries(req.headers).filter(([, v]) => typeof v === 'string'), ...(has && { body: Readable.toWeb(req), duplex: 'half' }) }), req.socket.remoteAddress);
+      const r = await api(new Request('http://x' + path + at.search, { method: req.method, headers: Object.entries(req.headers).filter(([, v]) => typeof v === 'string'), ...(has && { body: Readable.toWeb(req), duplex: 'half' }) }), req.socket.remoteAddress);
       res.writeHead(r.status, { ...Object.fromEntries(r.headers), ...(r.status >= 400 && { connection: 'close' }) }); res.end(Buffer.from(await r.arrayBuffer()));
     } catch (e) { console.error(e); if (!res.headersSent) res.writeHead(500, HEADERS); res.end(); }
   };

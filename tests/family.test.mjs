@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as E from '../src/core/engine.js';
+import { toWhatsApp } from '../src/whatsapp/format.js';
+const now = new Date(2026, 11, 29, 12), RP = '9812345678', BP = '9856476548';
+// Two separate accounts and the post between them, as the service does it.
+function pair() {
+  const mk = (id, phone) => Object.assign(E.newState(id, now), { user: { id, phone, welcomed: true } }), a = mk('A', RP), b = mk('B', BP), inbox = { A: [], B: [] };
+  const ok = r => { for (const x of [...(r.replies || r)]) toWhatsApp(x, { to: 'x', dashboardUrl: 'https://x' }); return r; };
+  const carry = () => { for (let n = 0; n < 5; n++) for (const [s, o, phone] of [[a, b, RP], [b, a, BP]]) for (const { to, ...ev } of s.outbox.splice(0)) { assert.ok(to.account === o.user.id || to.phone === o.user.phone); inbox[o.user.id].push(...ok(E.receive(o, { ...ev, account: s.user.id, phone }, now))); } };
+  const T = (s, m) => { const r = ok(E.handleText(s, m, now)); carry(); return r.replies.map(x => x.text).join('\n'); };
+  const press = (s, title, r) => { const b2 = r.buttons?.find(x => x.title === title) || r.list?.find(x => x.title === title); assert.ok(b2, `no ${title} in ${JSON.stringify(r)}`); const x = ok(E.handleAction(s, b2.id, now)); carry(); return x.replies; };
+  return { a, b, inbox, T, press, last: k => inbox[k].at(-1), say: (s, m) => { const r = ok(E.handleText(s, m, now)); carry(); return r.replies; } };
+}
+function connected() { const p = pair(), { a, b, say, press, last } = p; say(a, 'add my brother 9856476548 in this chat'); const r = say(a, 'rahul'); press(a, 'Send invite', r.at(-1)); press(b, 'Accept', last('B')); return p; }
+
+test('adding a member: number, name, invite, accept', () => {
+  const { a, b, say, press, last, inbox } = pair(); let r = say(a, 'add my brother 9856476548 in this chat'); assert.match(r[0].text, /What is your name\? Brother will see it/); r = say(a, 'rahul'); assert.match(r[0].text, /Invite \*Brother\* \(98564 76548\)/);
+  assert.equal(inbox.B.length, 0); r = press(a, 'Send invite', r[0]); assert.match(r[0].text, /Invite sent to \*Brother\*/); assert.match(last('B').text, /\*Rahul\* \(98123 45678\) wants to add you/);
+  assert.match(say(a, 'send 50 percent to bhai')[0].text, /no expense to share|not accepted/); press(b, 'Accept', last('B')); assert.match(last('A').text, /\*Brother\* accepted/); assert.equal(a.family[0].status, 'active'); assert.equal(b.family[0].name, 'Rahul');
+  assert.match(press(b, 'Accept', inbox.B[0])[0].text, /no longer active/); assert.equal(b.family.length, 1); assert.match(say(a, 'add bhai 98564-76548')[0].text, /already in your family/); assert.match(say(a, 'add my sister 9812345678')[0].text, /your own number/);
+});
+test('adding step by step, wrong numbers, and declining', () => {
+  const { a, b, say, press, last } = pair(); let r = say(a, 'add family member'); assert.match(r[0].text, /Type their name and WhatsApp number/); assert.match(say(a, '98564')[0].text, /does not look right/); r = say(a, 'Priya'); assert.match(r[0].text, /Priya's 10-digit/); r = say(a, '+91 98564 76548'); r = say(a, 'Rahul'); assert.match(r[0].text, /Invite \*Priya\*/);
+  say(a, 'yes'); press(b, 'Decline', last('B')); assert.match(last('A').text, /Priya declined/); assert.equal(a.family.length, 0); assert.equal(b.family.length, 0); say(a, 'add family member'); say(a, 'cancel'); assert.equal(a.pending, null);
+  say(a, 'add family member'); say(a, 'coffee 120'); assert.equal(a.entries.length, 1);
+});
+test('sharing half, with a message, and who owes whom', () => {
+  const { a, b, say, press, last } = connected(); say(a, 'electricity bill 5000'); let r = say(a, 'send 50 percent to bhai, message: please pay by Friday'); assert.match(r[0].text, /Share \*₹2,500\* of electricity bill \(₹5,000\) with \*Brother\*\?\nMessage: “please pay by Friday”/); assert.equal(a.entries[0].amount, 5000);
+  r = press(a, 'Yes, share', r[0]); assert.match(r[0].text, /Your part: ₹2,500\nBrother owes you ₹2,500/); assert.equal(a.entries[0].amount, 2500); assert.equal(b.entries[0].amount, 2500); assert.equal(b.entries[0].item, 'electricity bill'); assert.equal(b.entries[0].cat, 'Bills');
+  assert.match(last('B').text, /\*Rahul\* shared an expense with you: electricity bill\nYour part: \*₹2,500\* of ₹5,000\nRahul says: “please pay by Friday”/); assert.match(last('B').text, /You owe Rahul ₹2,500/); assert.equal(a.family[0].bal, 2500); assert.equal(b.family[0].bal, -2500);
+  press(b, 'Reply', last('B')); say(b, 'ok, friday pakka'); assert.match(last('A').text, /\*Brother\*: “ok, friday pakka”/); assert.match(say(a, 'how much does bhai owe me')[0].text, /Brother: owes you ₹2,500/); assert.match(say(b, 'who do i owe')[0].text, /Rahul: you owe ₹2,500/);
+  say(b, 'i paid rahul back'); assert.match(last('A').text, /says they paid you back \*₹2,500\*/); press(a, 'Yes, received', last('A')); assert.equal(a.family[0].bal, 0); assert.equal(b.family[0].bal, 0); assert.match(last('B').text, /confirmed your payment of \*₹2,500\*/);
+});
+test('other ways to share', () => {
+  const ways = [['split equally with bhai', 500], ['bhai ko 300 bhejo', 300], ['share 25% with brother', 250], ['share this with bhai', 500], ['50 percent bhai ko bhejo', 500], ['आधा भाई को भेजो', 500], ['send 400 to bhai', 400], ['assign this to bhai', 1000]];
+  for (const [m, want] of ways) { const { a, b, say } = connected(); say(a, 'dinner 1000 upi'); say(a, m); say(a, 'yes'); assert.equal(b.entries[0]?.amount, want, m); assert.equal(a.entries.reduce((t, e) => t + e.amount, 0), 1000 - want, m); }
+  const { a, b, say, press } = connected(); say(a, 'rent 8000 upi'); say(a, 'chai 20 upi'); say(a, 'share 50% of rent with bhai'); say(a, 'yes'); assert.equal(b.entries[0].amount, 4000); say(a, 'split 5000 electricity bill with bhai'); say(a, 'yes'); assert.equal(b.entries[1].amount, 2500); assert.equal(a.entries.at(-1).amount, 2500);
+  let r = say(a, 'share gym with bhai'); assert.match(r[0].text, /can't find an expense called gym/); r = say(a, 'send 90000 to bhai'); assert.match(r[0].text, /is only ₹2,500/); r = press(a, 'Half', r[0]); r = press(a, 'Add a message', r[0]); r = say(a, 'jaldi *dena*'); assert.match(r[0].text, /“jaldi dena”/); say(a, 'yes'); assert.equal(b.entries[2].amount, 1250);
+});
+test('not mine, undo, and repeats keep both books right', () => {
+  const p = connected(), { a, b, say, press, last, inbox } = p; say(a, 'dinner 1000 upi'); say(a, 'send 50% to bhai'); say(a, 'yes'); press(b, 'Not mine', last('B')); assert.equal(b.entries.length, 0); assert.equal(a.entries[0].amount, 1000); assert.equal(a.family[0].bal, 0); assert.equal(b.family[0].bal, 0); assert.match(last('A').text, /not theirs. ₹500 is back/); press(b, 'Not mine', inbox.B.at(-1)); assert.equal(a.entries[0].amount, 1000);
+  say(a, 'send 50% to bhai'); say(a, 'yes'); say(a, 'undo'); assert.equal(a.entries[0].amount, 1000); assert.equal(b.entries.length, 0); assert.match(last('B').text, /took back dinner/); assert.equal(a.family[0].bal, 0); assert.equal(b.family[0].bal, 0);
+  say(a, 'assign this to bhai'); say(a, 'yes'); assert.equal(a.entries.length, 0); press(b, 'Not mine', last('B')); assert.equal(a.entries[0].amount, 1000);
+  const ev = { id: 'same-event', type: 'share', account: 'A', name: 'Rahul', share: 's1', item: 'x', cat: 'Food', amount: 10, total: 20 }; assert.equal(E.receive(b, ev, now).length, 1); assert.equal(E.receive(b, ev, now).length, 0); assert.equal(b.entries.length, 1); say(b, 'undo'); assert.equal(b.entries.length, 0); assert.equal(b.family[0].bal, 0);
+});
+test('strangers cannot reach an account, and an open question survives', () => {
+  const { a, b, say } = connected(); for (const type of ['share', 'note', 'claim', 'settled', 'refuse', 'left', 'accepted']) assert.deepEqual(E.receive(b, { id: 'z' + type, type, account: 'C', name: 'X', amount: 5, total: 5, note: 'hi', code: 'nope' }, now), []); assert.equal(b.entries.length, 0);
+  say(b, 'create a Gym budget'); say(a, 'dinner 200 upi'); say(a, 'send 50% to bhai'); say(a, 'yes'); say(b, '900'); assert.equal(E.findBudget(b, 'Gym').amount, 900);
+  say(b, 'mute rahul'); const n = say(a, 'family'); assert.match(n[0].text, /Brother: owes you ₹100/); say(a, 'remove bhai'); say(a, 'yes'); assert.equal(a.family.length, 0); assert.equal(b.family.length, 0); assert.equal(b.entries.length, 1);
+});
+test('ordinary messages are still ordinary', () => {
+  const { a, say } = connected(); for (const m of ['sent 1000 to bhai', 'paid 500 to rahul', 'add 120 to coffee', 'gave 100 to mom', 'gift for brother 700', 'family dinner 900']) { const n = a.entries.length; say(a, m); assert.equal(a.entries.length, n + 1, m); say(a, 'no thanks'); }
+  const s = E.newState('x', now); for (const m of ['add a Food budget of 5000', 'move 500 from Food to Trip', 'show all upi payments', 'delete all budgets']) { E.handleText(s, m, now); assert.ok(!/^fam/.test(s.pending?.type || ''), m); }
+  const r = E.handleText(E.newState('y', now), 'split 50% with bhai', now); assert.match(r.replies.at(-1).text, /Add them to your family first/);
+});

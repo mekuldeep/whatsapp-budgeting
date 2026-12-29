@@ -9,7 +9,8 @@ const SESSION_DAYS = 30, PER_MINUTE = 30;
 
 // prefix: put before every secret this service gives out (Cloudflare uses it to find the account). shift: milliseconds to add so that the
 // engine sees Indian time where the server's own clock cannot be set to it.
-export function createService({ store, ai, aiDailyLimit = 50, clock = () => new Date(), prefix = '', shift = 0 }) {
+export function createService({ store, ai, aiDailyLimit = 50, clock = () => new Date(), prefix = '', shift = 0, net = store.net }) {
+  const posting = new Map(); // how many family messages each account still has to send, so most messages need no extra read
   const indian = () => new Date(clock().getTime() + shift);
   const newToken = (kind, expires, secret = randomBytes(24).toString('base64url')) => ({ value: prefix + secret, row: { hash: hash(prefix + secret), kind, expires } });
   async function whoIs(value, kind) {
@@ -22,19 +23,36 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     const clean = String(phone || '').replace(/\D/g, '');
     if (clean.length !== 10) throw fail(400, 'Enter a 10-digit test number.');
     const t = newToken('session', new Date(clock().getTime() + SESSION_DAYS * 864e5));
-    await store.createUser(randomUUID(), clean, t.row, clock());
+    const id = randomUUID(); await store.createUser(id, clean, t.row, clock());
+    if (net) for (const ev of await net.join(clean, net.address(id))) await receive(id, ev); // invites that were waiting for this number
     return t.value;
   }
   // Loads the account, lets fn change it, saves the changes.
   async function change(userId, fn) {
     const now = indian(), stamp = now.toISOString();
     const r = await store.change(userId, s => {
-      const out = fn(s, now);
+      const out = fn(s, now); posting.set(userId, s.outbox?.length || 0);
       if (shift) for (const x of [...s.entries, ...s.transfers]) if (x.at === stamp) x.at = new Date(now.getTime() - shift).toISOString();
       return { out, tokens: s.links.splice(0).map(l => newToken('dashboard', new Date(l.exp - shift), l.token).row) };
     });
     if (!r) throw fail(401, 'Please start again.');
     return r.out;
+  }
+  // Something from another person: it changes this account and shows up in its chat. The same delivery twice does nothing.
+  async function receive(userId, ev) {
+    let r; try { r = await change(userId, (s, now) => E.receive(s, ev, now)); } catch (e) { if (e.status === 401) return false; throw e; }
+    r = E.compact(r); if (r.length) await store.note(userId, 'note-' + ev.id, r); return true;
+  }
+  // Delivers what this account has for other people. Anything that fails stays in the outbox and goes with the next try.
+  async function flush(userId, waiting) {
+    if (!net || (!waiting && posting.get(userId) === 0)) return true; const list = waiting || (await store.load(userId))?.outbox || [], done = []; if (!list.length) return true;
+    const me = net.address(userId), phone = (await store.load(userId))?.user.phone;
+    for (const { to, ...rest } of list) {
+      const ev = { ...rest, account: me, phone };
+      try { const at = to.account || await net.find(to.phone); if (at) await (net.send ? net.send(at, ev) : receive(at, ev)); else await net.hold(to.phone, ev); done.push(ev.id); } catch (e) { console.error('Family message not delivered yet:', e.message); break; }
+    }
+    if (done.length) await store.change(userId, s => { s.outbox = s.outbox.filter(x => !done.includes(x.id)); posting.set(userId, s.outbox.length); return { out: null, tokens: [] }; });
+    return done.length === list.length;
   }
   async function takeAI(userId, job) {
     if (!ai?.[job]) throw Object.assign(new Error('no AI'), { code: 'ai_off' });
@@ -92,6 +110,7 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     if (c.many) throw fail(429, 'Too many messages. Please wait a minute.');
     try {
       const replies = E.compact(await run(userId, m)).map(r => (r.link?.token ? { ...r, link: { ...r.link, token: prefix + r.link.token } } : r));
+      await flush(userId);
       await store.finish(userId, m.id, replies.map(({ link, ...r }) => (link ? { ...r, link: { title: link.title, old: true } } : r)));
       return replies;
     } catch (e) { try { await store.drop(userId, m.id); } catch { /* the first error matters more */ } throw e; }
@@ -106,8 +125,12 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     const result = E.applyEdit(s, op, a, now);
     if (result === 'unknown') throw fail(400, 'Unknown change.');
     return { result, ...books(s) };
-  });
-  const erase = userId => store.erase(userId);
+  }).then(async r => { await flush(w.userId); return r; });
+  const erase = async userId => {
+    const s = net && await store.load(userId); if (s) { const left = (s.family || []).filter(f => f.account).map(f => ({ id: randomUUID(), type: 'left', to: { account: f.account }, name: s.user.name || '' })); if (left.length) await flush(userId, left); await net.leave(s.user.phone, net.address(userId)); }
+    return store.erase(userId);
+  };
+  const updates = async (userId, after) => ({ notes: await store.notes(userId, after) });
   const signOut = value => store.dropToken(hash(String(value)));
-  return { startWeb, whoIs, message, me, dashboard, edit, erase, signOut };
+  return { startWeb, whoIs, message, receive, flush, updates, posting, me, dashboard, edit, erase, signOut };
 }

@@ -3,11 +3,13 @@
 // handleAction(state, id, now)  -> {replies}
 // execute(state, intent, lang, now) -> {replies}   (intent comes from the rules or from an AI)
 
+import * as F from './family.js';
+export const receive = (state, ev, now = new Date()) => stamp(state, { replies: F.receive(state, ev, now) }).replies;
 export const CATEGORIES = ['Food', 'Coffee', 'Groceries', 'Travel', 'Fuel', 'Bills', 'Shopping', 'Health', 'Fun', 'Other'];
 
 export const newState = (id, now = new Date()) => ({
   v: 1, user: { id, createdAt: now.toISOString(), welcomed: false }, lang: 'en', seq: 1,
-  budgets: [], entries: [], transfers: [], undo: [], links: [], learned: {}, pending: null,
+  budgets: [], entries: [], transfers: [], undo: [], links: [], learned: {}, pending: null, ...F.familyState(),
 });
 
 /* ---------- helpers ---------- */
@@ -21,13 +23,13 @@ export const fromKey = k => { const [y, m, d = 1] = k.split('-').map(Number); re
 export const prevMonth = m => { const d = fromKey(m); return monthKey(new Date(d.getFullYear(), d.getMonth() - 1, 1)); };
 export const monthName = (m, lang = 'en') => fromKey(m).toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { month: 'long' });
 const shortDay = k => fromKey(k).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
-const cap = s => s.replace(/(^|\s)([a-z])/g, (_, a, b) => a + b.toUpperCase());
+export const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+export const cap = s => s.replace(/(^|\s)([a-z])/g, (_, a, b) => a + b.toUpperCase());
 const clip = (s, n) => ([...s].length > n ? [...s].slice(0, n - 1).join('') + '…' : s);
-const pick = (lang, en, hg, hi) => (lang === 'hi' ? hi : lang === 'hg' ? hg : en);
+export const pick = (lang, en, hg, hi) => (lang === 'hi' ? hi : lang === 'hg' ? hg : en);
 
 /* ---------- changes and undo ---------- */
-function commit(state, label, changes) { // changes: [collection, object|null, id]
+export function commit(state, label, changes) { // changes: [collection, object|null, id]
   const back = changes.map(([coll, obj, id]) => {
     const i = state[coll].findIndex(x => x.id === id);
     const before = i < 0 ? null : JSON.parse(JSON.stringify(state[coll][i]));
@@ -175,7 +177,7 @@ function amountOf(tk) {
   return (c.length ? c : n).reduce((a, b) => (b.num > a.num ? b : a));
 }
 // Finds a budget even if the punctuation differs, such as "Memberships" for "Membership's".
-const plain = x => String(x || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+export const plain = x => String(x || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
 const looseBudget = (state, name) => findBudget(state, name) || (plain(name) ? state.budgets.find(b => plain(b.name) === plain(name)) : undefined);
 // "rename Food to Groceries", "Food ka naam Khana kar do", "Food का नाम खाना रखो"
 function renameIn(text) {
@@ -415,9 +417,9 @@ function read(state, text, now) {
 }
 
 /* ---------- replies ---------- */
-const say = (text, extra) => ({ text, ...extra });
-const btn = (id, title) => ({ id, title: clip(title, 20) });
-const row = (id, title, desc) => ({ id, title: clip(title, 24), desc: desc && clip(desc, 72) });
+export const say = (text, extra) => ({ text, ...extra });
+export const btn = (id, title) => ({ id, title: clip(title, 20) });
+export const row = (id, title, desc) => ({ id, title: clip(title, 24), desc: desc && clip(desc, 72) });
 
 function leftLine(state, cat, now, L) {
   const b = findBudget(state, cat);
@@ -453,7 +455,7 @@ function assignNew(state, p, now, L) {
 }
 const entryButtons = L => [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें')), btn('recat', pick(L, 'Change budget', 'Budget badlo', 'बजट बदलें'))];
 
-function addEntries(state, items, now, L, source) {
+export function addEntries(state, items, now, L, source) {
   const made = items.map(i => ({ id: nid(state, 'e'), day: i.day || dayKey(now), at: now.toISOString(), item: i.item || i.cat, amount: r2(i.amount), cat: i.cat || 'Other', source: source || 'text', ...(PAY[i.pay] && { pay: i.pay }) }));
   commit(state, 'entry', made.map(e => ['entries', e, e.id]));
   const lines = made.map(e => {
@@ -668,6 +670,7 @@ export function undoLast(state) {
     if (before === null) { if (i >= 0) state[coll].splice(i, 1); } else if (i < 0) state[coll].push(before); else state[coll][i] = before;
   }
   for (const k of new Set(u.back.map(x => x[0]))) state[k].sort((a, b) => +a.id.slice(1) - +b.id.slice(1)); // back in their old order
+  if (u.share || u.got) F.undone(state, u);
   return u.label;
 }
 
@@ -806,13 +809,13 @@ export function execute(state, it, L, now = new Date(), source) {
 }
 const unknown = L => say(pick(L, 'I didn\'t understand that. Try "coffee 120", "summary this week" or "create a Food budget of ₹5,000".', 'Samajh nahi aaya. Likhiye: "chai 20", "is hafte ka kharcha" ya "Food ka 5000 ka budget banao".', 'समझ नहीं आया। लिखिए: "चाय 20", "इस हफ्ते का खर्च" या "फूड का 5000 का बजट बनाओ"।'));
 const help = L => say(pick(L,
-  'Tell me what you spend and I will keep count.\n\n*Add:* coffee 120 cash\n*Ask:* summary this week\n*List:* show all UPI payments\n*Check:* can I afford shoes for 2000\n*Budget:* create a Coffee budget of ₹1,000\n*Move:* move 500 from Food to Trip\n*Rename:* rename Food to Groceries\n*Start over:* reset Food budget, delete all budgets\n*Fix:* undo\n*See all:* dashboard\n\nYou can also send a voice note or a bill photo.',
-  'Kharcha bataiye, hisaab main rakhunga.\n\n*Likho:* chai pe 20 rupaye cash\n*Poocho:* is hafte kitna kharcha hua\n*List:* saare UPI payment dikhao\n*Check:* kya main 2000 ke shoes le sakta hoon\n*Budget:* Coffee ka 1000 ka budget banao\n*Transfer:* Food se Trip me 500 daalo\n*Naam badlo:* Food ka naam Khana kar do\n*Naya shuru:* Food budget reset karo, saare budget hatao\n*Galti:* undo\n*Sab dekho:* dashboard\n\nVoice note ya bill photo bhi bhej sakte hain.',
-  'खर्च बताइए, हिसाब मैं रखूँगा।\n\n*लिखें:* चाय पर 20 रुपये नकद\n*पूछें:* इस हफ्ते कितना खर्च हुआ\n*सूची:* सभी UPI भुगतान दिखाओ\n*जाँचें:* क्या मैं 2000 के जूते ले सकता हूँ\n*बजट:* कॉफी का 1000 का बजट बनाओ\n*ट्रांसफर:* Food से Trip में 500 डालो\n*नाम बदलें:* Food का नाम खाना रखो\n*नई शुरुआत:* Food बजट रीसेट करो, सभी बजट हटाओ\n*गलती:* वापस\n*सब देखें:* डैशबोर्ड\n\nवॉइस नोट या बिल की फ़ोटो भी भेज सकते हैं।'));
+  'Tell me what you spend and I will keep count.\n\n*Add:* coffee 120 cash\n*Ask:* summary this week\n*List:* show all UPI payments\n*Check:* can I afford shoes for 2000\n*Budget:* create a Coffee budget of ₹1,000\n*Move:* move 500 from Food to Trip\n*Rename:* rename Food to Groceries\n*Start over:* reset Food budget, delete all budgets\n*Family:* add my brother 98564 76548, send 50 percent to bhai\n*Fix:* undo\n*See all:* dashboard\n\nYou can also send a voice note or a bill photo.',
+  'Kharcha bataiye, hisaab main rakhunga.\n\n*Likho:* chai pe 20 rupaye cash\n*Poocho:* is hafte kitna kharcha hua\n*List:* saare UPI payment dikhao\n*Check:* kya main 2000 ke shoes le sakta hoon\n*Budget:* Coffee ka 1000 ka budget banao\n*Transfer:* Food se Trip me 500 daalo\n*Naam badlo:* Food ka naam Khana kar do\n*Naya shuru:* Food budget reset karo, saare budget hatao\n*Family:* bhai 98564 76548 ko family me jodo, 50 percent bhai ko bhejo\n*Galti:* undo\n*Sab dekho:* dashboard\n\nVoice note ya bill photo bhi bhej sakte hain.',
+  'खर्च बताइए, हिसाब मैं रखूँगा।\n\n*लिखें:* चाय पर 20 रुपये नकद\n*पूछें:* इस हफ्ते कितना खर्च हुआ\n*सूची:* सभी UPI भुगतान दिखाओ\n*जाँचें:* क्या मैं 2000 के जूते ले सकता हूँ\n*बजट:* कॉफी का 1000 का बजट बनाओ\n*ट्रांसफर:* Food से Trip में 500 डालो\n*नाम बदलें:* Food का नाम खाना रखो\n*नई शुरुआत:* Food बजट रीसेट करो, सभी बजट हटाओ\n*परिवार:* भाई 98564 76548 को परिवार में जोड़ो, 50 प्रतिशत भाई को भेजो\n*गलती:* वापस\n*सब देखें:* डैशबोर्ड\n\nवॉइस नोट या बिल की फ़ोटो भी भेज सकते हैं।'));
 
 /* ---------- old buttons ---------- */
 // WhatsApp keeps every old button tappable, so each one carries a mark (after "~") of the exact thing it was about.
-const newest = state => state.entries.reduce((a, e) => (!a || +e.id.slice(1) > +a.id.slice(1) ? e : a), null);
+export const newest = state => state.entries.reduce((a, e) => (!a || +e.id.slice(1) > +a.id.slice(1) ? e : a), null);
 function stamp(state, out) {
   const p = state.pending; if (p && !p.n) p.n = state.seq++;
   const mark = b => {
@@ -844,6 +847,7 @@ function onText(state, text, now, source) {
   text = String(text).slice(0, 1000).trim();
   if (/[a-z\u0900-\u097F]/i.test(text)) { const d = detectLang(text); if (d !== 'en' || tokens(text).filter(t => t.num === undefined).length > 1) state.lang = d; }
   const L = state.lang, hi = welcome(state, L), p = state.pending;
+  const family = F.familyText(state, text, now, L); if (family) return { ...family, replies: [...hi, ...family.replies] };
   let it = parse(state, text, now);
   const tk = tokens(text), A = amountOf(tk)?.num ?? null, wrap = r => ({ ...r, replies: [...hi, ...r.replies] });
   const bare = it.intent === 'unknown' || (it.intent === 'expense' && it.items.length === 1 && !it.items[0].item);
@@ -924,6 +928,7 @@ export const handleAction = (state, id, now = new Date()) => stamp(state, onActi
 function onAction(state, full, now) {
   const cut = full.lastIndexOf('~'), id = cut < 0 ? full : full.slice(0, cut), ref = cut < 0 ? null : full.slice(cut + 1);
   const L = state.lang, p = state.pending, [k, v] = id.split(':'), one = r => ({ replies: [r] });
+  if (k.startsWith('fam')) return F.familyAction(state, k, v, ref, now, L);
   const stale = () => one(say(pick(L, 'That choice is no longer active. Please start again.', 'Ye option ab active nahi hai. Dobara shuru kijiye.', 'यह विकल्प अब सक्रिय नहीं है। दोबारा शुरू करें।')));
   if (k === 'undo' && ref && String(state.undo.at(-1)?.n) !== ref) return one(say(pick(L, 'That was already undone, or something changed after it. Type "undo" to take back the latest change.', 'Ye pehle hi undo ho chuka hai, ya iske baad kuch badla hai. Aakhri badlaav hataane ke liye "undo" likhiye.', 'यह पहले ही वापस हो चुका है, या इसके बाद कुछ बदला है। आख़िरी बदलाव हटाने के लिए "वापस" लिखें।')));
   const mine = ['recat', 'rc', 'rcn', 'mk', 'pay'].includes(k) ? (ref ? state.entries.find(e => e.id === ref) : newest(state)) : null;
@@ -1047,3 +1052,5 @@ export function sampleState(now = new Date()) {
   s.transfers.push({ id: nid(s, 't'), at: now.toISOString(), from: b('Food'), to: b('Trip'), amount: 2500, fromMonth: pm, toMonth: m });
   return s;
 }
+
+F.useGuess((state, item) => guessCat(state, tokens(item).map(t => t.n)));
