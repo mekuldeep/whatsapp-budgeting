@@ -2,6 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 process.env.TZ = 'Asia/Kolkata';
 const { openDb, migrate } = await import('../src/db.js');
+const { pgStore } = await import('../src/store.js');
 const { createService } = await import('../src/service.js');
 const { createHandler, listen } = await import('../src/server.js');
 
@@ -10,7 +11,7 @@ const wait = async () => { if (delay) await new Promise(r => setTimeout(r, delay
 const ai = { text: wait, bill: wait, voice: wait };
 before(async () => {
   db = await openDb({ databaseUrl: process.env.TEST_DATABASE_URL, dataDir: 'memory://' }); await migrate(db); await migrate(db); // TEST_DATABASE_URL must point to an empty test database
-  const service = createService({ db, ai, aiDailyLimit: 4, clock: () => time || new Date() });
+  const service = createService({ store: pgStore(db), ai, aiDailyLimit: 4, clock: () => time || new Date() });
   server = await listen(createHandler({ service, accessCode: 'team-code-1' }), 0); url = 'http://127.0.0.1:' + server.address().port;
 });
 after(async () => { server.close(); server.closeAllConnections(); await db.close(); });
@@ -65,3 +66,12 @@ test('deleting an account removes everything', async () => {
   const u = await user(); await send(u, 'coffee 77'); assert.equal((await call('DELETE', '/api/me', {}, u)).status, 200); assert.equal((await call('GET', '/api/me', null, u)).signedIn, false); assert.equal((await db.query('select count(*)::int as n from entries where amount = 77'))[0].n, 0);
 });
 test('only listed files are served', async () => { for (const p of ['/.env', '/src/config.js', '/..%2f.env', '/constructor']) assert.equal((await call('GET', p)).status, 404); assert.equal((await fetch(url + '/')).status, 200); });
+test('Sarvam-style voice: rules read the words first, then the text AI', async () => {
+  const u = await user(); let asked = 0; const v = { type: 'audio', mime: 'audio/wav', data: 'AAAA' }, old = { ...ai };
+  try {
+    ai.text = async () => { asked++; return { intent: 'expense', lang: 'hg', items: [{ item: 'Momos', amount: 80, cat: 'Food' }] }; };
+    ai.voice = async () => ({ heard: 'चाय पर 50 रुपये', heardOnly: true }); assert.match(text(await send(u, v)), /₹50/); assert.equal(asked, 0);
+    ai.voice = async () => ({ heard: 'bhai woh wala likh lena jo socha tha', heardOnly: true }); assert.match(text(await send(u, v)), /₹80/); assert.equal(asked, 1);
+    delete ai.text; assert.match(text(await send(u, v)), /didn't understand|Samajh nahi/); assert.match(text(await send(u, 'summary today')), /₹130\*/);
+  } finally { Object.assign(ai, old); }
+});

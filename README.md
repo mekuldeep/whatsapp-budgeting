@@ -17,7 +17,7 @@ Transfer budget changes budget amounts only. No real money moves.
 
 ## Run it
 
-You need Node.js 22 or later.
+You need Node.js 20, 22 or 24. The project suggests 22 in `.nvmrc`. With [nvm](https://github.com/nvm-sh/nvm), `nvm use` picks that version in the current terminal and leaves your other versions alone.
 
 ```
 npm install
@@ -26,7 +26,21 @@ npm start
 
 Open http://localhost:8123. Without any settings, data is kept in `./data` on your computer, and text messages, budgets and the dashboard all work.
 
-**To turn on voice notes and bill photos,** copy `.env.example` to `.env`, add your Gemini key, and start again. On Gemini's free tier, use test data only, because Google can use that data to improve its products.
+**To turn on voice notes and bill photos,** copy `.env.example` to `.env`, add your keys, and start again.
+
+| Job | Uses | Key |
+| --- | --- | --- |
+| Bill photos and unclear messages | Claude Haiku 5.5 | `ANTHROPIC_API_KEY` |
+| Voice notes, up to 30 seconds | Sarvam | `SARVAM_API_KEY` |
+| Any job above without its key | Gemini | `GEMINI_API_KEY` |
+
+On Gemini's free tier, use test data only, because Google can use that data to improve its products.
+
+To see what the AI reads from your own samples:
+
+```
+npm run check:ai -- bill.jpg voice.wav "bhai kal momos wale ko 80 diye the"
+```
 
 ## Test it
 
@@ -44,10 +58,20 @@ Any host that runs Node.js works, with any Postgres database. Set these on the h
 | `NODE_ENV` | `production` |
 | `DATABASE_URL` | Your Postgres address |
 | `APP_ACCESS_CODE` | A code of 8 or more characters that testers type to start |
-| `GEMINI_API_KEY` | Your Gemini key |
+| `ANTHROPIC_API_KEY`, `SARVAM_API_KEY` | Your AI keys |
 
 Run `npm run migrate` once to create the tables, then `npm start`. The host must serve the site over HTTPS, which sign-in and the microphone need.
 
 GitHub Pages cannot run this version, because it has no server.
 
 See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
+
+## Deploy to Cloudflare
+
+Every push to `server-and-database` runs the tests and, if they pass, puts the app live (`.github/workflows/deploy.yml`). Saved data and secrets stay.
+
+It needs one repository secret, `CLOUDFLARE_API_TOKEN`, made in Cloudflare with the "Edit Cloudflare Workers" template and limited to the account in `wrangler.jsonc`. Add it on GitHub under Settings > Secrets and variables > Actions.
+
+The app's own secrets stay in Cloudflare, under the app's Settings > Variables and Secrets: `APP_ACCESS_CODE` (needed), `ANTHROPIC_API_KEY` (bills and unclear messages) and `SARVAM_API_KEY` (voice notes).
+
+`bash deploy.sh` does the same from your own computer and asks for any missing secrets. `npm run test:cloudflare` tries the Cloudflare version locally.

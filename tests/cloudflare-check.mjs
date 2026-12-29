@@ -1,0 +1,33 @@
+// Runs the Cloudflare version in Cloudflare's local simulator and uses it like a person would: npm run test:cloudflare
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+const dir = await mkdtemp(tmpdir() + '/hisaab-'), port = 8791, url = `http://127.0.0.1:${port}`, code = 'team-code-1';
+const p = spawn('npx', ['wrangler', 'dev', '--port', port, '--persist-to', dir, '--var', `APP_ACCESS_CODE:${code}`, '--var', 'ANTHROPIC_API_KEY:not-a-key', '--var', 'SARVAM_API_KEY:not-a-key', '--show-interactive-dev-session=false'], { detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' } });
+let log = ''; p.stdout.on('data', d => (log += d)); p.stderr.on('data', d => (log += d));
+const call = async (method, path, body, headers = {}) => { const r = await fetch(url + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }); return { status: r.status, set: r.headers.get('set-cookie'), headers: r.headers, ...(await r.json().catch(() => ({}))) }; };
+let n = 0; const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);
+const text = r => { assert.equal(r.status, 200, JSON.stringify(r)); return r.replies.map(x => x.text).join('\n'); };
+const user = async () => { const r = await call('POST', '/api/session', { phone: '9000000000', code }); assert.equal(r.status, 200, JSON.stringify(r)); assert.match(r.set, /HttpOnly; SameSite=Strict.*Secure/); return { cookie: r.set.split(';')[0] }; };
+try {
+  for (let i = 0; ; i++) { try { if ((await fetch(url + '/api/health')).ok) break; } catch { /* starting */ } if (i > 120) throw new Error('The simulator did not start.\n' + log); await new Promise(r => setTimeout(r, 500)); }
+  for (const f of ['/', '/dashboard', '/app.js', '/engine.js', '/styles.css']) { const r = await fetch(url + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-security-policy') || '', /default-src 'none'/, f); }
+  for (const f of ['/.env', '/src/config.js', '/wrangler.jsonc', '/_headers']) assert.equal((await fetch(url + f)).status, 404, f);
+  assert.deepEqual([(await call('GET', '/api/me')).needsCode, (await call('POST', '/api/session', { phone: '9000000000', code: 'wrong' })).status], [true, 403]);
+  const a = await user(), b = await user();
+  assert.match(text(await send(a, 'Create a Coffee budget of 1000')), /Welcome[\s\S]*Budget created/); assert.match(text(await send(a, 'coffee 120.50')), /₹879.50 left/); assert.match(text(await send(b, 'summary this month')), /No spending/);
+  const x = await send(a, 'coffee 100', 'same-id-0001'), y = await send(a, 'coffee 100', 'same-id-0001'); assert.deepEqual(x.replies, y.replies);
+  await Promise.all([1, 2, 3, 4, 5, 6].map(i => send(a, 'coffee ' + i))); assert.match(text(await send(a, 'coffee budget')), /₹758.50/); // 1000 - 120.5 - 100 - 21
+  await send(a, 'reset coffee budget'); await send(a, 'yes'); assert.match(text(await send(a, 'coffee budget')), /₹1,000/); await send(a, 'undo'); assert.match(text(await send(a, 'coffee budget')), /₹758.50/);
+  const r = await send(a, 'dashboard'), t = r.replies[0].link.token, h = { authorization: 'Bearer ' + t }, d = await call('GET', '/api/dashboard', null, h);
+  assert.equal(d.entries.length, 8); const mins = (Date.parse(d.expires) - Date.now()) / 60e3; assert.ok(mins > 13 && mins < 15.1, 'link minutes ' + mins);
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); assert.ok(d.entries.every(e => e.day === today), 'Indian date'); assert.ok(d.entries.every(e => Math.abs(Date.parse(e.at) - Date.now()) < 120e3), 'saved time');
+  const e = await call('POST', '/api/dashboard', { op: 'saveEntry', data: { id: d.entries[0].id, item: 'Latte', amount: 20.5, cat: 'Coffee', day: today } }, h); assert.equal(e.result, 'ok'); assert.match(text(await send(a, 'coffee budget')), /₹858.50/);
+  assert.equal((await call('GET', '/api/dashboard', null, { authorization: 'Bearer ' + t.slice(0, -1) + (t.endsWith('A') ? 'B' : 'A') })).status, 401); assert.equal((await call('GET', '/api/dashboard', null, { authorization: 'Bearer ' + 'a'.repeat(64) + '_x' })).status, 401);
+  assert.equal((await call('GET', '/api/me', null, { cookie: 'hisaab=' + t })).signedIn, false); assert.ok(!JSON.stringify((await call('GET', '/api/me', null, a)).history).includes(t));
+  assert.match(text(await send(a, { type: 'image', mime: 'image/jpeg', data: 'A'.repeat(3e6) })), /nothing was saved/); assert.match(text(await send(a, { type: 'audio', mime: 'audio/wav', data: 'AAAA' })), /nothing was saved/); // the keys are fake
+  assert.equal((await call('DELETE', '/api/me', {}, a)).status, 200); assert.equal((await call('GET', '/api/me', null, a)).signedIn, false); assert.equal((await call('GET', '/api/me', null, b)).signedIn, true);
+  let last; for (let i = 0; i < 14; i++) last = await call('POST', '/api/session', { phone: '9000000000', code: 'wrong' }); assert.equal(last.status, 429);
+  console.log('Cloudflare checks passed');
+} catch (e) { console.error(e, log.slice(-3000)); process.exitCode = 1; } finally { try { process.kill(-p.pid, 'SIGKILL'); } catch { /* already stopped */ } await rm(dir, { recursive: true, force: true }).catch(() => {}); }

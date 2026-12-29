@@ -4,17 +4,24 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=20.12"
   },
   "scripts": {
     "start": "node src/start.js",
     "dev": "node --watch src/start.js",
     "migrate": "node src/migrate.js",
     "test": "node --test",
-    "test:ui": "python3 tests/ui.test.py"
+    "test:ui": "python3 tests/ui.test.py",
+    "check:ai": "node scripts/check-ai.mjs",
+    "test:cloudflare": "node tests/cloudflare-check.mjs",
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "sarvamai": "^1.1.25"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }

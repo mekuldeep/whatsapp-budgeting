@@ -2,11 +2,11 @@
 
 A message goes through the same steps wherever it comes from. The web chat uses them now, and a WhatsApp webhook can call the same service later.
 
-1. `src/server.js` checks who is asking and passes the message on.
+1. `src/http.js` checks who is asking and passes the message on.
 2. `src/service.js` loads the account and locks it, so two quick messages cannot overwrite each other.
 3. `src/core/engine.js` reads the message with fixed rules, updates the budgets and writes the reply.
 4. If the rules cannot read it, or it is a voice note or bill, `src/ai` turns it into a small JSON instruction. The engine checks it before using it.
-5. `src/store.js` saves only what changed.
+5. The store saves only what changed: `src/store.js` for Postgres, `src/cloudflare/store.js` on Cloudflare.
 
 ## Files
 
@@ -14,11 +14,16 @@ A message goes through the same steps wherever it comes from. The web chat uses 
 | --- | --- |
 | `src/core/engine.js` | Language rules, budget maths and replies; no network or database |
 | `src/service.js` | Accounts, messages, dashboard changes and limits |
-| `src/server.js` | Web API and pages |
+| `src/http.js` | Web API, shared by Node and Cloudflare |
+| `src/server.js` | Runs the API and pages on Node |
 | `src/store.js`, `src/db.js` | Reading and saving in Postgres |
+| `src/cloudflare/` | Runs the same API on Cloudflare, with a small private database for each user |
+| `wrangler.jsonc` | Cloudflare settings; holds no secrets |
+| `src/whatsapp/format.js` | Turns replies into WhatsApp messages and refuses anything WhatsApp does not allow |
 | `src/ai/` | AI providers; `index.js` chooses one |
 | `db/schema.sql` | Tables |
-| `public/` | Chat and dashboard pages |
+| `public/` | Chat and dashboard pages; `backend.js` is the only file that talks to the server or microphone |
+| `demo/` | Replaces `public/backend.js` in the practice page that runs without a server |
 
 ## Rules worth keeping
 
@@ -27,12 +32,16 @@ A message goes through the same steps wherever it comes from. The web chat uses 
 - **A phone number never opens an account.** Each web session gets a new one, so typing someone's number shows nothing of theirs.
 - **Links and sessions are stored only as hashes.**
 - **Bill photos and recordings are used once and not stored.** Only their details are.
+- **The chat may use only what WhatsApp can send:** text, up to 3 buttons, a list of up to 10 rows, or one link button. `tests/whatsapp.test.mjs` checks every reply.
+- **Old buttons stay tappable in WhatsApp,** so each carries a mark of the entry or question it belongs to.
 - **A repeated message is answered once.** WhatsApp can deliver the same message twice.
 - **Dates are Indian dates,** wherever the server runs.
 
 ## Changing the AI
 
-Add a file in `src/ai` with the same three functions as `gemini.js` (`text`, `bill` and `voice`), then choose it in `src/ai/index.js`. For Claude with Sarvam, `voice` would send the recording to Sarvam and the resulting text to Claude.
+`src/ai/index.js` gives each job (`text`, `bill` and `voice`) to the first provider that has a key. To add a provider, add a file with the jobs it can do and list it there.
+
+A voice note goes to Sarvam for the words, then through the same rules as typed text. Claude is asked only if the rules cannot read it.
 
 ## Not built yet
 

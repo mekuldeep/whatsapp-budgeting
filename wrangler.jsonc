@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "hisaab",
+  // With this line, a login for any other account cannot deploy.
+  "account_id": "dba2e04c86ad0fe8e842e6fd4366e226",
+  "main": "src/cloudflare/worker.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node scripts/build-cloudflare.mjs" },
+  "assets": { "directory": "./dist" },
+  "durable_objects": { "bindings": [{ "name": "ACCOUNTS", "class_name": "Account" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Account"] }],
+  "ratelimits": [{ "name": "TRIES", "namespace_id": "7301", "simple": { "limit": 10, "period": 60 } }],
+  "vars": { "AI_DAILY_LIMIT": "50" },
+  "observability": { "enabled": true }
+  // Secrets are never written here. Set each once with: npx wrangler secret put NAME
+  // APP_ACCESS_CODE (needed), ANTHROPIC_API_KEY, SARVAM_API_KEY
+}

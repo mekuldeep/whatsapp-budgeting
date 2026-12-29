@@ -2,41 +2,63 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Hisaab chat</title>
+<title>Hisaab</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles.css">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wght@400..700&family=Anek+Latin:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./styles.css">
 </head>
-<body class="chat">
-<div id="app">
-<section id="chat" aria-label="Chat">
-  <header class="top"><svg viewBox="0 0 42 42" aria-hidden="true"><rect x="7" y="3" width="29" height="36" rx="3" fill="#ffcf57"/><path d="M7 6a3 3 0 0 1 3-3h4v36h-4a3 3 0 0 1-3-3z" fill="#e39a1f"/><path d="M19 13h12M19 18h12M19 13c9 0 9 9 0 9l9 9" fill="none" stroke="#8d1226" stroke-width="2.6" stroke-linecap="round"/></svg><div><b>Hisaab</b><span id="who">Test version</span></div><button id="more" hidden>Account</button></header>
-  <div id="log" role="log" aria-live="polite"></div>
-  <div id="foot" hidden>
-    <div id="tries"></div>
-    <div id="rec" hidden><p id="heard">Recording 0:00</p><button id="recx">Cancel</button><button id="recok" class="main">Send</button></div>
+<body class="app loading">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+  <symbol id="i-logo" viewBox="0 0 32 32"><rect x="3" y="7" width="26" height="18" rx="4" fill="#f6bd2b"/><path d="M11 11.5h10M11 15.5h10M11 11.5c6.5 0 6.5 7.5 0 7.5l5.5 4" fill="none" stroke="#0a4350" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="3.4"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-img" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17l5-4 3.5 3 3-2.5 5 4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6v.01M4 12v.01M4 18v.01"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-9 9M17 14v5H5V7h5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</defs></svg>
+
+<section id="join" hidden>
+  <form id="joinForm">
+    <svg class="logo"><use href="#i-logo"/></svg>
+    <h1>Keep your hisaab by chatting</h1>
+    <p>Send what you spend, the way you would message a friend. Hisaab keeps the budget.</p>
+    <label>Test number<input id="f-num" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="90000 00000" aria-describedby="numHint" required><small id="numHint">Any 10 digits. No message is sent to it.</small></label>
+    <label id="codeBox" hidden>Team access code<input id="f-code" type="password" autocomplete="off" maxlength="100"></label>
+    <p class="err" role="alert"></p>
+    <button class="primary" id="join-go">Start chatting</button><button type="button" id="useSample" hidden>Use the sample account</button>
+  </form>
+</section>
+
+<section id="chat" aria-label="Chat" hidden>
+  <header id="bar" class="glass">
+    <div class="who"><svg class="face"><use href="#i-logo"/></svg><div><b>Hisaab</b><span id="presence">Business account</span></div></div>
+    <button class="ic" id="more" aria-label="More options" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu"><svg class="i"><use href="#i-more"/></svg></button>
+    <div id="moreMenu" class="menu" role="menu" hidden><button role="menuitem" id="account">Test account</button></div>
+  </header>
+  <div id="log" role="log" aria-live="polite"><div id="thread"></div></div>
+  <div id="composer">
+    <div id="attach" class="menu" role="menu" hidden>
+      <button type="button" role="menuitem" id="takePhoto"><svg class="i"><use href="#i-cam"/></svg>Take a photo</button>
+      <button type="button" role="menuitem" id="upload"><svg class="i"><use href="#i-img"/></svg>Upload an image</button>
+    </div>
     <form id="send">
-      <button type="button" class="ic" id="photo" aria-label="Send a bill photo"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
-      <input id="text" autocomplete="off" placeholder="coffee 120" aria-label="Message">
-      <button type="button" class="ic" id="mic" aria-label="Speak a voice note"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-      <button class="ic main" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
+      <button type="button" class="ic glass" id="photo" aria-label="Add a bill" aria-haspopup="menu" aria-expanded="false" aria-controls="attach"><svg class="i"><use href="#i-plus"/></svg></button>
+      <div class="box glass"><input id="text" autocomplete="off" placeholder="Message" aria-label="Message" maxlength="1000"></div>
+      <button type="button" class="ic glass" id="cam" aria-label="Take a photo of a bill"><svg class="i"><use href="#i-cam"/></svg></button>
+      <button type="button" class="ic go" id="mic" aria-label="Record a voice note"><svg class="i"><use href="#i-mic"/></svg></button>
+      <button class="ic go" id="go" aria-label="Send" hidden><svg class="i"><use href="#i-send"/></svg></button>
     </form>
-    <input type="file" id="file" accept="image/*" hidden>
+    <div id="rec" hidden><button class="ic glass" id="recx" aria-label="Cancel recording"><svg class="i"><use href="#i-x"/></svg></button><div class="box glass"><span id="heard">0:00</span><div id="wave" aria-hidden="true"></div></div><button class="ic go" id="recok" aria-label="Send voice note"><svg class="i"><use href="#i-send"/></svg></button></div>
+    <input type="file" id="file" accept="image/*" hidden><input type="file" id="shot" accept="image/*" capture="environment" hidden>
   </div>
 </section>
-<main id="side"><div id="guide"><div class="in">
-  <h1>Send a message, get your hisaab</h1>
-  <p id="intro">This test version creates an account with the first step, the way WhatsApp will do it later.</p>
-  <form id="join" hidden>
-    <label>10-digit test number<input id="f-num" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="90000 00000" required></label>
-    <label id="codeBox" hidden>Team access code<input id="f-code" type="password" autocomplete="off" maxlength="100"></label>
-    <p class="err" role="alert"></p><button class="main">Start chatting</button>
-  </form>
-  <dl id="ex" hidden></dl>
-</div></div></main>
-</div>
-<dialog id="dlg"></dialog>
-<script type="module" src="/chat.js"></script>
+<dialog id="dlg"></dialog><div id="toast" role="status"></div>
+<script type="module" src="./app.js"></script>
 </body>
 </html>

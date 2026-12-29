@@ -1,0 +1,160 @@
+import * as backend from './backend.js';
+import { $, esc, el, move, grow, calm, toast } from './ui.js';
+
+const { api } = backend, wait = ms => new Promise(r => setTimeout(r, ms));
+let me = null, queue = Promise.resolve(), last = '', day = '', tail = null;
+const fmt = t => esc(t).replace(/\*([^*\n]+)\*/g, '<b>$1</b>'), clock = d => new Date(d).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+
+/* messages: each one is added once and never redrawn, so nothing jumps */
+const toEnd = smooth => { const l = $('log'); l.scrollTo({ top: l.scrollHeight, behavior: smooth && !calm.matches ? 'smooth' : 'auto' }); };
+function add(n, live, from = 'bot') {
+  $('thread').append(n); if (!live) return n;
+  move(n, from === 'me' ? [{ opacity: 0, transform: 'translateY(30px) scale(.95)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 0, transform: 'translateY(8px) scale(.97)' }, { opacity: 1, transform: 'none' }], from === 'me' ? 300 : 260);
+  toEnd(true); return n;
+}
+function bubble(html, who, at, live, extra = '') { // the first bubble of a turn gets the tail
+  const d = new Date(at), k = d.toDateString(), today = new Date(); if (k !== day) { day = k; add(el(`<div class="day">${k === today.toDateString() ? 'Today' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</div>`)); last = ''; }
+  if (last === who) tail?.classList.remove('tail'); // only the last bubble of a turn has one
+  const n = add(el(`<div class="msg ${who} ${last === who ? '' : 'first'} tail ${extra}">${html}<span class="meta">${clock(at)}</span></div>`), live, who); last = who; tail = n; return n;
+}
+const icon = i => `<svg class="i"><use href="#i-${i}"/></svg>`;
+function addReply(r, at, live) {
+  bubble(fmt(r.text || ''), 'bot', at, live);
+  if (r.buttons) add(el(`<div class="opts">${r.buttons.map(b => `<button data-a="${esc(b.id)}">${esc(b.title)}</button>`).join('')}</div>`), live);
+  if (r.list) { const o = add(el(`<div class="opts"><button>${icon('list')}${esc(r.listTitle || 'Choose')}</button></div>`), live); o.firstChild.onclick = () => sheet(r); }
+  if (r.link?.token) { const o = add(el(`<div class="opts"><a target="_blank" rel="noopener" href="./dashboard#${encodeURIComponent(r.link.token)}">${icon('out')}${esc(r.link.title)}</a></div>`), live); if (backend.openLink) o.firstChild.onclick = e => { e.preventDefault(); const bad = backend.openLink(r.link.token); if (bad) toast(bad); }; }
+  if (r.link?.old) { const o = add(el(`<div class="opts"><button>${icon('out')}${esc(r.link.title)}</button></div>`), live); o.firstChild.onclick = () => toast('For your safety this link is not kept here. Type "dashboard" to get a new one.'); }
+}
+function sheet(r) { // a list opens from the bottom, as it does in WhatsApp
+  const d = $('dlg'); d.className = 'sheet'; d.replaceChildren(el(`<div><h2>${esc(r.listTitle || 'Choose')}</h2><div class="in">${r.list.map(b => `<button data-id="${esc(b.id)}"><span>${esc(b.title)}<small>${esc(b.desc || '')}</small></span></button>`).join('')}</div></div>`));
+  d.onclick = async e => { const b = e.target.closest('[data-id]'); if (e.target === d) d.close(); if (!b || d.dataset.busy) return; d.dataset.busy = 1; b.classList.add('on'); await wait(calm.matches ? 0 : 200); delete d.dataset.busy; d.close(); send({ type: 'action', action: b.dataset.id, title: b.querySelector('span').firstChild.textContent }); };
+  d.addEventListener('close', () => setTimeout(() => { if (!d.open) d.className = ''; }, 300), { once: true }); d.showModal();
+}
+const TICK = { wait: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 8.5V12l2.5 1.5"/></svg>', sent: '<svg class="i seen" viewBox="0 0 28 24"><path d="M2 13l5 5L18 7M12 16l2 2L25 7"/></svg>', bad: '<svg class="i" viewBox="0 0 24 24"><path d="M12 5v9M12 18v.5"/></svg>' };
+function addMine(m, at, live) {
+  const html = m.type === 'image' && m.img ? `<img src="${esc(m.img)}" alt="Bill photo you sent">` : m.type === 'image' ? 'Bill photo'
+    : m.type === 'audio' ? `${icon('mic')}<span class="bars">${(m.levels || [.3, .6, .4, .9, .7, .5, .8, .4, .6, .3, .5, .2, .4, .7, .5, .3]).map(v => `<i style="height:${Math.round(5 + v * 24)}px"></i>`).join('')}</span>` : esc(m.text || m.title || '');
+  const n = bubble(html, 'me', at, live, m.type === 'image' && m.img ? 'shot' : m.type === 'audio' ? 'vn' : ''), meta = n.querySelector('.meta'), t = el('<span></span>'); meta.append(t);
+  const mark = k => { t.innerHTML = TICK[k]; }; mark(live ? 'wait' : 'sent'); return { n, mark };
+}
+const newId = () => [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join('');
+const presence = t => ($('presence').textContent = t);
+function send(message, show = {}) {
+  const id = newId(); $('thread').querySelector('.starters')?.remove();
+  const mine = addMine({ ...message, ...show }, Date.now(), true);
+  queue = queue.then(async () => {
+    await wait(calm.matches ? 0 : 200); presence('typing…'); const typing = add(el(`<div class="msg bot ${last === 'bot' ? '' : 'first'} tail typing" aria-label="Hisaab is replying"><i></i><i></i><i></i></div>`), true), from = Date.now();
+    const go = () => api('POST', '/api/message', { id, ...message }); let out = null, bad = null;
+    try { out = (await go().catch(e => { if (e.status) throw e; return wait(1500).then(go); })).replies; } catch (e) { if (e.status === 401) return location.reload(); bad = e; } // the same id makes a retry safe
+    if (!calm.matches) await wait(Math.max(0, 420 - (Date.now() - from)));
+    typing.remove(); mine.mark(bad ? 'bad' : 'sent'); presence('Business account');
+    if (bad) return addReply({ text: bad.message }, Date.now(), true);
+    for (const [i, r] of out.entries()) { if (i && !calm.matches) await wait(240); addReply(r, Date.now(), true); }
+  }).catch(e => { console.error(e); presence('Business account'); addReply({ text: 'That did not work. Try again.' }, Date.now(), true); });
+}
+const sendText = t => send({ type: 'text', text: t });
+
+/* bill photos: made smaller here and sent once */
+async function sendBill(file) {
+  const u = URL.createObjectURL(file), im = new Image(); im.src = u;
+  try { await im.decode(); } catch { return toast('That picture did not open. Send a JPG or PNG photo.'); } finally { setTimeout(() => URL.revokeObjectURL(u), 1000); }
+  const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+  const url = c.toDataURL('image/jpeg', .85); send({ type: 'image', mime: 'image/jpeg', data: url.split(',')[1] }, { img: url });
+}
+
+/* camera on a computer: live view, then check the photo before sending */
+async function camera() {
+  const d = $('dlg'); d.className = ''; let stream = null, photo = null, url = '';
+  d.replaceChildren(el('<div class="cam"><h2>Take a photo of your bill</h2><div class="view"><video autoplay playsinline muted></video><img alt="Photo to send" hidden><p>Starting the camera</p></div><footer><button type="button" data-c>Cancel</button><button type="button" data-u>Upload instead</button><button type="button" data-r hidden>Retake</button><button type="button" class="primary" data-s disabled>Take photo</button></footer></div>'));
+  const q = s => d.querySelector(s), video = q('video'), img = q('img'), note = q('.view p'), main = q('[data-s]'), stop = () => stream?.getTracks().forEach(t => t.stop());
+  const live = on => { video.hidden = !on; img.hidden = on; q('[data-r]').hidden = on; q('[data-u]').hidden = !on; main.textContent = on ? 'Take photo' : 'Send'; };
+  d.addEventListener('close', () => { stop(); stream = 'closed'; if (url) URL.revokeObjectURL(url); }, { once: true });
+  q('[data-c]').onclick = () => d.close(); q('[data-u]').onclick = () => { d.close(); $('file').click(); }; q('[data-r]').onclick = () => { photo = null; live(true); };
+  main.onclick = async () => {
+    if (photo) { const p = photo; d.close(); return sendBill(p); }
+    const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext('2d').drawImage(video, 0, 0);
+    photo = await new Promise(r => c.toBlob(r, 'image/jpeg', .92)); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(photo); img.src = url; live(false); move(img, [{ opacity: .2 }, { opacity: 1 }], 260);
+  };
+  d.showModal();
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error();
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    if (stream === 'closed') return s.getTracks().forEach(t => t.stop());
+    stream = s; video.srcObject = s; await video.play(); note.hidden = true; main.disabled = false;
+  } catch { if (stream !== 'closed') note.textContent = 'The camera is not available here. Allow it in your browser, or upload an image instead.'; }
+}
+/* menus */
+function menu(button, box) {
+  const set = on => { if (on !== box.hidden) return; box.hidden = !on; button.setAttribute('aria-expanded', on); if (on) { move(box, [{ opacity: 0, transform: 'translateY(8px) scale(.96)' }, { opacity: 1, transform: 'none' }], 200); box.querySelector('button').focus(); } };
+  button.onclick = () => set(box.hidden); document.addEventListener('pointerdown', e => { if (!box.contains(e.target) && !button.contains(e.target)) set(false); }); box.addEventListener('click', () => set(false));
+  box.onkeydown = e => { const l = [...box.querySelectorAll('button')], i = l.indexOf(document.activeElement); if (e.key === 'Escape') { set(false); button.focus(); } if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); } };
+}
+menu($('photo'), $('attach')); menu($('more'), $('moreMenu'));
+$('upload').onclick = () => $('file').click();
+$('takePhoto').onclick = $('cam').onclick = () => { if (matchMedia('(pointer:coarse)').matches) $('shot').click(); else camera(); }; // phones open their own camera app
+$('file').onchange = $('shot').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) sendBill(f); };
+$('text').addEventListener('paste', e => { const f = [...e.clipboardData.files].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); sendBill(f); } });
+
+$('chat').ondragover = e => e.preventDefault(); $('chat').ondrop = e => { e.preventDefault(); const f = [...e.dataTransfer.files].find(x => x.type.startsWith('image/')); if (f) sendBill(f); };
+
+/* voice notes */
+let rec = null; const MAX = 29; // Sarvam accepts up to 30 seconds
+const recording = on => { $('rec').hidden = !on; $('send').hidden = on; };
+async function startVoice() {
+  if (rec) return; rec = {}; const levels = [], w = $('wave'); w.replaceChildren();
+  const onLevel = v => { levels.push(v); const i = el('<i></i>'); w.append(i); i.getBoundingClientRect(); i.style.setProperty('--h', Math.max(.08, v)); if (w.children.length > 90) w.firstChild.remove(); };
+  const mine = rec;
+  try { const v = await backend.voice({ onLevel, onText: t => { mine.text = t; $('heard').textContent = t; } }); Object.assign(mine, v, { levels, from: Date.now() }); } catch (e) { rec = null; return toast(e.message); }
+  const tick = () => { const s = Math.floor((Date.now() - mine.from) / 1000); if (!mine.text) $('heard').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (s >= MAX) endVoice(true); };
+  mine.timer = setInterval(tick, 250); tick(); recording(true);
+}
+async function endVoice(ok) {
+  const r = rec; if (!r?.stop || r.ending) return; r.ending = true; clearInterval(r.timer); recording(false);
+  try { if (!ok) await r.cancel(); else { const m = await r.stop(), n = 26, l = r.levels; if (m) send(m, { levels: l.length >= 6 ? Array.from({ length: n }, (_, i) => l[Math.floor(i * l.length / n)]) : undefined }); else toast('I did not hear anything. Try again.'); } } catch (e) { toast(e.message); } rec = null;
+}
+$('mic').onclick = startVoice; $('recok').onclick = () => endVoice(true); $('recx').onclick = () => endVoice(false);
+
+/* typing and taps */
+$('text').oninput = () => { const on = !!$('text').value.trim(); if ($('go').hidden === !on) return; $('go').hidden = !on; $('mic').hidden = $('cam').hidden = on; move($(on ? 'go' : 'mic').firstElementChild, [{ transform: 'scale(.4)' }, { transform: 'none' }], 180); };
+$('send').onsubmit = e => { e.preventDefault(); const t = $('text').value.trim(); if (!t) return; $('text').value = ''; $('text').oninput(); sendText(t); };
+document.addEventListener('click', e => {
+  const x = e.target.closest('[data-x]'), a = e.target.closest('[data-a]');
+  if (x) x.dataset.x === '#bill' ? sampleBill() : sendText(x.dataset.x);
+  if (a) send({ type: 'action', action: a.dataset.a, title: a.textContent });
+});
+if (backend.demo) $('attach').append(el('<button type="button" role="menuitem" data-x="#bill"><svg class="i"><use href="#i-list"/></svg>Use a sample bill</button>'));
+const STARTERS = ['coffee 120', 'Create a Food budget of ₹5,000', 'is mahine kitna kharcha hua', 'help']; // WhatsApp also shows up to four of these in a new chat
+function sampleBill() {
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 520; c.height = 640; g.fillStyle = '#fdfdfb'; g.fillRect(0, 0, 520, 640); g.fillStyle = '#222';
+  const t = (s, x, y, f = 22, a = 'left') => { g.font = `${f}px monospace`; g.textAlign = a; g.fillText(s, x, y); };
+  t('CAFE GULMOHAR', 260, 60, 32, 'center'); t('Sample bill for testing', 260, 92, 18, 'center'); t('Date: ' + new Date().toLocaleDateString('en-GB'), 40, 150); t('Bill no: 1042', 40, 182);
+  [['Masala dosa x2', '240.00'], ['Filter coffee x2', '120.00'], ['Vada plate', '90.00']].forEach(([a, b], i) => { t(a, 40, 250 + i * 40); t(b, 480, 250 + i * 40, 22, 'right'); });
+  g.fillRect(40, 372, 440, 2); [['Subtotal', '450.00'], ['CGST 2.5%', '11.25'], ['SGST 2.5%', '11.25']].forEach(([a, b], i) => { t(a, 40, 410 + i * 36); t(b, 480, 410 + i * 36, 22, 'right'); }); t('TOTAL', 40, 540, 30); t('Rs 472.50', 480, 540, 30, 'right'); t('Paid by UPI', 260, 600, 20, 'center');
+  c.toBlob(sendBill);
+}
+
+/* account */
+$('joinForm').onsubmit = async e => { e.preventDefault(); const err = $('joinForm').querySelector('.err'), go = $('join-go'); if (go.disabled) return; err.textContent = ''; go.disabled = true; go.textContent = 'Starting…'; try { await api('POST', '/api/session', { phone: $('f-num').value, code: $('f-code').value }); await start(); $('text').focus(); } catch (x) { err.textContent = x.message; } finally { go.disabled = false; go.textContent = 'Start chatting'; } };
+$('useSample').onclick = async () => { await api('POST', '/api/session', { sample: true }); await start(); };
+$('account').onclick = () => {
+  const d = $('dlg'); d.className = ''; const go = p => async () => { try { await api('DELETE', p, {}); d.close(); await start(); } catch (x) { d.querySelector('.err').textContent = x.message; } };
+  d.replaceChildren(el(`<form method="dialog"><h2>Test account</h2><p>${backend.demo ? 'This practice page keeps its data private to you. Leaving clears this account, and you can start as a new user or load the sample again.' : `Test number ${esc(me.phone)}. If you leave, you cannot open this account again. Deleting also removes its messages, budgets and entries for good.`}</p><p class="err" role="alert"></p><footer>${backend.demo ? '' : '<button type="button" id="wipe" class="link-btn">Delete my data</button>'}<button>Close</button><button type="button" id="leave" class="primary">Leave account</button></footer></form>`));
+  $('leave').onclick = go('/api/session'); if ($('wipe')) $('wipe').onclick = go('/api/me'); d.showModal();
+};
+// Phones slide the keyboard over the page, so the chat shrinks to the part that is still visible.
+const view = window.visualViewport;
+function fit() {
+  if (!view || view.scale > 1.01) return; const c = $('chat'), open = innerHeight - view.height > 80 || view.offsetTop > 0;
+  c.style.height = open ? view.height + 'px' : ''; c.style.top = open ? view.offsetTop + 'px' : ''; if (open) toEnd();
+}
+view?.addEventListener('resize', fit); view?.addEventListener('scroll', fit);
+async function start() {
+  me = await api('GET', '/api/me'); document.body.classList.remove('loading'); const on = me.signedIn; $('join').hidden = on; $('chat').hidden = !on; $('codeBox').hidden = !me.needsCode; $('useSample').hidden = !backend.demo;
+  if (!on) return;
+  last = day = ''; $('thread').replaceChildren();
+  for (const h of me.history) { addMine(h.body, h.at); h.replies.forEach(r => addReply(r, h.at)); }
+  if (!me.history.length) $('thread').append(el(`<div class="opts starters">${STARTERS.map(t => `<button data-x="${esc(t)}">${esc(t)}</button>`).join('')}</div>`));
+  toEnd(); requestAnimationFrame(() => toEnd());
+}
+start().catch(e => { document.body.classList.remove('loading'); $('join').hidden = false; $('joinForm').querySelector('.err').textContent = e.message; });

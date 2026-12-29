@@ -5,3 +5,6 @@ data/
 !.env.example
 .DS_Store
 __pycache__/
+dist/
+.wrangler/
+.dev.vars*

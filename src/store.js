@@ -1,4 +1,5 @@
-// Turns database rows into the engine's state and saves back only what changed.
+// All reading and saving in Postgres: turns rows into the engine's state and saves back only what changed.
+// src/cloudflare/store.js does the same jobs on Cloudflare.
 import { newState } from './core/engine.js';
 
 const byId = l => new Map(l.map(x => [x.id, x]));
@@ -30,4 +31,50 @@ export async function saveState(q, userId, before, s) {
   for (const t of d.transfers.put) await q(`insert into transfers (user_id, id, at, from_id, to_id, amount, from_month, to_month) values ($1,$2,$3::timestamptz,$4,$5,$6,$7,$8)
     on conflict (user_id, id) do nothing`, [userId, t.id, t.at, t.from, t.to, t.amount, t.fromMonth, t.toMonth]);
   await q('update users set lang = $2, meta = $3::jsonb where id = $1', [userId, s.lang, JSON.stringify({ seq: s.seq, undo: s.undo, learned: s.learned, pending: s.pending, user: { welcomed: s.user.welcomed } })]);
+}
+
+export function pgStore(db) {
+  const addToken = (q, userId, t) => q('insert into tokens (hash, user_id, kind, expires_at) values ($1,$2,$3,$4::timestamptz)', [t.hash, userId, t.kind, t.expires.toISOString()]);
+  return {
+    createUser: (userId, phone, t, now) => db.tx(async q => {
+      await q("insert into users (id, channel, channel_id, phone) values ($1, 'web', $2, $3)", [userId, globalThis.crypto.randomUUID(), phone]);
+      await q('delete from tokens where expires_at < $1::timestamptz', [now.toISOString()]);
+      await addToken(q, userId, t);
+    }),
+    async findToken(hash, kind) {
+      const [r] = await db.query('select user_id, expires_at from tokens where hash = $1 and kind = $2', [hash, kind]);
+      return r && { userId: r.user_id, expires: new Date(r.expires_at) };
+    },
+    dropToken: hash => db.query("delete from tokens where hash = $1 and kind = 'session'", [hash]),
+    load: userId => loadState(db.query, userId),
+    // fn changes the state and returns { out, tokens }. The row lock keeps two messages from overwriting each other. Null means there is no such account.
+    change: (userId, fn) => db.tx(async q => {
+      const s = await loadState(q, userId, true); if (!s) return null;
+      const before = snapshot(s), r = fn(s);
+      for (const t of r.tokens) await addToken(q, userId, t);
+      await saveState(q, userId, before, s);
+      return r;
+    }),
+    async takeCall(userId, day, limit) {
+      const [r] = await db.query('insert into ai_usage (user_id, day, calls) values ($1, $2::date, 1) on conflict (user_id, day) do update set calls = ai_usage.calls + 1 where ai_usage.calls < $3 returning calls', [userId, day, limit]);
+      return !!r;
+    },
+    // Claims a message so a repeated delivery is answered once.
+    async begin(userId, id, body, perMinute) {
+      const [n] = await db.query("select count(*)::int as n from messages where user_id = $1 and created_at > now() - interval '1 minute'", [userId]);
+      const [old] = await db.query('select replies from messages where user_id = $1 and client_id = $2', [userId, id]);
+      if (old) return old.replies ? { replies: old.replies } : { busy: true };
+      if (n.n >= perMinute) return { many: true };
+      const [claimed] = await db.query('insert into messages (user_id, client_id, body) values ($1,$2,$3::jsonb) on conflict do nothing returning client_id', [userId, id, JSON.stringify(body)]);
+      return claimed ? {} : { busy: true };
+    },
+    finish: (userId, id, replies) => db.query('update messages set replies = $3::jsonb where user_id = $1 and client_id = $2', [userId, id, JSON.stringify(replies)]),
+    drop: (userId, id) => db.query('delete from messages where user_id = $1 and client_id = $2', [userId, id]),
+    async me(userId) {
+      const [u] = await db.query('select phone from users where id = $1', [userId]); if (!u) return null;
+      const rows = await db.query('select body, replies, created_at as at from messages where user_id = $1 and replies is not null order by seq desc limit 40', [userId]);
+      return { phone: u.phone, history: rows.reverse() };
+    },
+    erase: userId => db.query('delete from users where id = $1', [userId]),
+  };
 }

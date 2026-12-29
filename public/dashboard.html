@@ -5,12 +5,14 @@
 <title>Hisaab dashboard</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles.css">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wght@400..700&family=Anek+Latin:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./styles.css">
 </head>
-<body>
-<main id="dash"><div class="in"><p>Opening your dashboard…</p></div></main>
-<dialog id="dlg"></dialog><div id="toast" role="status" hidden></div>
-<script type="module" src="/dashboard.js"></script>
+<body class="link">
+<header class="linkbar"><b>Hisaab</b><span id="left"></span></header>
+<main id="dash"><p class="wait">Opening your dashboard</p></main>
+<dialog id="dlg"></dialog><div id="toast" role="status"></div>
+<script type="module" src="./link.js"></script>
 </body>
 </html>

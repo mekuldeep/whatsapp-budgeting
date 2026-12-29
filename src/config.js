@@ -10,6 +10,9 @@ export const config = {
   dataDir: process.env.DATA_DIR || './data',
   accessCode: process.env.APP_ACCESS_CODE || '',
   aiDailyLimit: +process.env.AI_DAILY_LIMIT || 50,
+  claudeKey: process.env.ANTHROPIC_API_KEY || '',
+  claudeModel: process.env.CLAUDE_MODEL || 'claude-haiku-5-5',
+  sarvamKey: process.env.SARVAM_API_KEY || '',
   geminiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
 };
