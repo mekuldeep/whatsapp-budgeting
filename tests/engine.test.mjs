@@ -224,3 +224,10 @@ test('payment method: summaries, bills, dashboard and AI', () => {
   E.handleIntent(s, { intent: 'expense', lang: 'en', items: [{ item: 'momos', amount: 80, cat: 'Food', pay: 'cash' }] }, now); assert.equal(s.entries.at(-1).pay, 'cash');
   const e = s.entries[0]; assert.equal(E.applyEdit(s, 'saveEntry', { ...e, pay: 'bank' }, now), 'ok'); assert.equal(s.entries[0].pay, 'bank'); E.applyEdit(s, 'saveEntry', { ...s.entries[0], pay: '' }, now); assert.equal(s.entries[0].pay, null);
 });
+test('lists payments by method, budget or item', () => {
+  const s = withB(); for (const m of ['chai 20 upi', 'coffee 200 upi', 'lunch 180 cash', 'pizza 400 credit card', 'samosa 30', 'kal dinner 90 upi']) T(s, m); const n = s.entries.length; s.lang = 'en';
+  for (const m of ['show me all UPI payments ?', 'upi payments', 'saare upi payment dikhao', 'which payments did i make by upi', 'what did i pay by gpay', 'upi se kya kya kharcha kiya', 'सभी यूपीआई भुगतान दिखाओ']) { const r = T(s, m); assert.ok(!r.needAI, m); limits(r); assert.match(txt(r), /₹310\* \(3\)[\s\S]*₹200[\s\S]*₹20/, m); assert.ok(!/₹180|₹400/.test(txt(r)), m); }
+  assert.match(txt(T(s, 'card payments')), /Card payments[\s\S]*₹400/); assert.match(txt(T(s, 'show all food payments by upi')), /₹110\* \(2\)/); assert.match(txt(T(s, 'show all pizza payments')), /₹400\* \(1\)/); assert.match(txt(T(s, 'show all payments')), /₹920\* \(6\)/); assert.match(txt(T(s, 'bank transfers this week')), /Nothing found/); assert.match(txt(T(s, 'upi payments')), /1 expense has no payment method/);
+  assert.match(txt(T(s, 'show my expenses')), /Paid by/); assert.match(txt(E.handleIntent(s, { intent: 'list', pay: 'cash', ranges: ['all'], lang: 'en' }, now)), /₹180\* \(1\)/); assert.equal(s.entries.length, n);
+  const b = withB(); for (let i = 0; i < 40; i++) T(b, 'chai 20 upi'); const r = T(b, 'show all upi payments'); limits(r); assert.match(txt(r), /and 25 more/);
+});

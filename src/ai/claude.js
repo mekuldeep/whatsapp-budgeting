@@ -7,10 +7,10 @@ const list = (...e) => ({ type: 'string', enum: e });
 const PAY_AS = { anyOf: [list('upi', 'credit', 'debit', 'card', 'bank', 'cash'), { type: 'null' }] };
 export const BILL = object({ intent: list('bill', 'unknown'), shop: maybe('string'), amount: maybe('number'), day: maybe('string'), cat: maybe('string'), pay: PAY_AS, unclear: { type: 'boolean' } });
 export const TEXT = object({
-  intent: list('expense', 'summary', 'left', 'month_end', 'budget', 'rename', 'delete_budget', 'reset_budget', 'transfer', 'correct', 'undo', 'dashboard', 'help', 'income', 'afford', 'chat', 'offtopic', 'unknown'), lang: list('en', 'hi', 'hg'),
+  intent: list('expense', 'summary', 'list', 'left', 'month_end', 'budget', 'rename', 'delete_budget', 'reset_budget', 'transfer', 'correct', 'undo', 'dashboard', 'help', 'income', 'afford', 'chat', 'offtopic', 'unknown'), lang: list('en', 'hi', 'hg'),
   items: { type: 'array', items: object({ item: { type: 'string' }, amount: { type: 'number' }, cat: { type: 'string' }, day: { type: 'string' }, pay: PAY_AS }) },
-  ranges: { type: 'array', items: list('today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month') },
-  name: maybe('string'), amount: maybe('number'), from: maybe('string'), to: maybe('string'), cat: maybe('string'), goal: { type: 'boolean' }, last: { type: 'boolean' },
+  ranges: { type: 'array', items: list('today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month', 'all') },
+  name: maybe('string'), amount: maybe('number'), from: maybe('string'), to: maybe('string'), cat: maybe('string'), pay: PAY_AS, goal: { type: 'boolean' }, last: { type: 'boolean' },
 });
 
 export function claude({ claudeKey, claudeModel }, fetcher = fetch) {
