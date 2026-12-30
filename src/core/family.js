@@ -58,6 +58,7 @@ function readShare(s, raw) {
   const has = x => new RegExp(`(^| )(${x})( |$)`).test(j), pc = t.match(/(\d{1,3}(?:\.\d+)?)\s*(?:%|percent|per cent|pratishat|प्रतिशत)/), equal = has('equal|equally|half|aadha|barabar|आधा|बराबर'), full = has('full|all|whole|poora|pura|assign'), split = has('share|split|divide|baanto|baant|baato|शेयर|बाँटो|बांटो');
   const nums = tokens(pc ? t.replace(pc[0], ' ') : t).filter(x => x.num > 0).map(x => r2(x.num)), g = target(s, w), who = phone ? s.family.filter(f => f.phone === phone) : g.who, onlyAmount = nums.length === 1 && w.every(x => /^\d/.test(x) || DROP_ITEM.test(x));
   if (!who.length && !phone && !g.rel) {
+    if (!g.other && !nums.length && !pc && !equal && !GROUP.test(j) && (has('payments|transactions|expenses|kharche|summary|report|list') || (has('all|sab|saare') && has('expense|payment|kharcha')))) return null; // "share all UPI expenses" asks to see them
     if (g.other && (findBudget(s, g.other) || CATEGORIES.some(c => same(c, g.other)) || has('budgets?|funds?|goals?') || findBudget(s, (j.match(/(?:^| )from (.+?) to /) || [])[1]))) return null; // "send 500 from Food to Trip" is about budgets
     if (!(g.other && (nums.length || pc || equal || has('expense|bill|this|it'))) && !GROUP.test(j) && !(split && (pc || equal || has('expense|bill|this|it'))) && nums.length < 2 && !onlyAmount) return null;
   }

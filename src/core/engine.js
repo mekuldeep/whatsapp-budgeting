@@ -279,9 +279,16 @@ function pairs(tk) {
   return out.every(g => g.some(t => WORDCAT[t.n])) ? out : null;
 }
 // "show me all UPI payments", "list food expenses this week", "saare cash kharche dikhao", "uber payments"
+// "let me know all UPI expenses", "i want to see my budget", "can you tell me ...": the polite opening is not part of the question.
+const OPENING = /^(?:(?:hey|hi|hello|ok|okay|hisaab|please|pls|plz|kindly|just|and|so|now|also|actually)[ ,]+)*(?:(?:can|could|would|will) (?:you|u)\b|i(?: just)? (?:want|need|wanna|wish)(?: you)?(?: to\b)?|i(?:'d| would) like(?: you)?(?: to\b)?|(?:let|lemme|let's)(?: me| us)?\b|help me(?: to)?\b|tell me\b|inform me\b|send me\b|share(?= (?:me |all |my |the )?.*\b(?:payments|transactions|expenses?|summary|report)\b)|kindly\b|just\b)[ ,]*(?:(?:please|pls|kindly|also|just)[ ,]+)*(?:(?:know|tell|inform|see|check|view|have|get|find|look at|know about|send|share|give)\b(?: me\b)?(?: about\b)?[ ,]*)?/i;
+export function ask(text) {
+  const m = text.match(OPENING), rest = m ? text.slice(m[0].length).trim() : ''; if (!rest) return text;
+  if (/\d/.test(rest) && !/\b(?:last|show|list|summary|expenses|payments|transactions)\b/i.test(rest)) return /^(?:let|lemme)/i.test(m[0].trim()) ? rest : text; // "let me add coffee 50" keeps its own verb
+  return /^(?:show|list|how|what|which|where|when|who|if|is|are|do|did|can|kitna|kitne|kya|create|make|set|add|delete|remove|move|transfer|change|rename|reset|undo|split|buy)\b/i.test(rest) ? rest : 'show ' + rest;
+}
 const LIST_SHOW = /(^| )(show|list|see|view|display|find|get|give|which|what|kya|dikhao|dikha|batao|bata|dekho|dekhna|दिखाओ|दिखाएँ|बताओ|देखो|क्या)( |$)/, LIST_ALL = /(^| )(all|every|each|sab|sabhi|saare|sare|saari|sari|सब|सभी|सारे|सारी)( |$)/;
 const LIST_THING = /(^| )(payments?|transactions?|expenses?|entries|purchases|spends|spendings?|kharche|kharcha|kharch|history|भुगतान|खर्च|खर्चे|लेनदेन)( |$)/, LIST_THINGS = /(^| )(payments|transactions|expenses|entries|purchases|spends|kharche|history)( |$)/;
-const LIST_DROP = /^(kya|kahan|online|any|क्या|show|list|see|view|display|find|get|give|which|what|dikhao|dikha|batao|bata|dekho|dekhna|all|every|each|sab|sabhi|saare|sare|saari|sari|payments?|transactions?|expenses?|entries|purchases|spends|spendings?|kharche|kharcha|kharch|history|me|my|mera|mere|meri|mujhe|the|of|for|on|in|by|via|through|with|from|to|i|have|has|did|do|done|made|make|were|was|are|is|please|can|could|you|this|that|last|pichle|previous|week|weeks|month|months|hafte|mahine|today|yesterday|aaj|kal|time|till|now|so|far|ka|ki|ke|ko|se|wale|wala|wali|hue|hua|kiye|kiya|paid|pay|spent|spend|where|and|दिखाओ|दिखाएँ|बताओ|देखो|सब|सभी|सारे|सारी|भुगतान|खर्च|खर्चे|लेनदेन|के|की|का|से|मेरे|मेरा|मुझे|इस|महीने|हफ्ते|आज|कल|किए|हुए)$/;
+const LIST_DROP = /^(want|need|know|like|would|let|lets|us|check|tell|share|send|details?|just|kindly|look|about|info|information|full|complete|total|using|used|we|our|kya|kahan|online|any|क्या|show|list|see|view|display|find|get|give|which|what|dikhao|dikha|batao|bata|dekho|dekhna|all|every|each|sab|sabhi|saare|sare|saari|sari|payments?|transactions?|expenses?|entries|purchases|spends|spendings?|kharche|kharcha|kharch|history|me|my|mera|mere|meri|mujhe|the|of|for|on|in|by|via|through|with|from|to|i|have|has|did|do|done|made|make|were|was|are|is|please|can|could|you|this|that|last|pichle|previous|week|weeks|month|months|hafte|mahine|today|yesterday|aaj|kal|time|till|now|so|far|ka|ki|ke|ko|se|wale|wala|wali|hue|hua|kiye|kiya|paid|pay|spent|spend|where|and|दिखाओ|दिखाएँ|बताओ|देखो|सब|सभी|सारे|सारी|भुगतान|खर्च|खर्चे|लेनदेन|के|की|का|से|मेरे|मेरा|मुझे|इस|महीने|हफ्ते|आज|कल|किए|हुए)$/;
 function listIn(state, text, pay) {
   const tk = tokens(text), s = tk.map(t => t.n).join(' '), h = (...w) => w.some(x => tk.some(t => t.n === x)); if (tk.length > 10 || tk.some(t => t.num !== undefined) || /(^| )(budgets?|funds?|goals?|delete|remove|hatao|reset|clear|summary|total|kitna|kitne|kitni|much|afford|undo|report|most|not|rename|dashboard)( |$)/.test(s)) return null;
   const show = LIST_SHOW.test(s), all = LIST_ALL.test(s), thing = LIST_THING.test(s);
@@ -289,13 +296,14 @@ function listIn(state, text, pay) {
   const left = tk.filter(t => !LIST_DROP.test(t.n) && !LIST_DROP.test(t.o.toLowerCase())), term = left.map(t => t.o).join(' ').trim(); if (left.length > 3) return null;
   if (!pay && /^(cards?|bank|कार्ड|बैंक)$/i.test(term)) return { intent: 'list', pay: /^(card|कार्ड)/i.test(term) ? 'card' : 'bank', name: null, q: null, ranges: [rangeIn(h, s) || (all ? 'all' : 'this_month')] };
   if (!pay && !term && !all && !/(^| )(payments|transactions|entries|history|list)( |$)/.test(s)) return null; // "show my expenses" is the summary
-  const name = term ? looseBudget(state, term)?.name || CATEGORIES.find(c => same(c, term) || same(c, left[0]?.n)) || null : null;
+  const alike = term && !known(state, term) ? closeBudgets(state, term) : [], name = term ? looseBudget(state, term)?.name || (alike.length === 1 && alike[0].name) || CATEGORIES.find(c => same(c, term) || same(c, left[0]?.n)) || null : null;
   return { intent: 'list', pay, name, q: term && !name ? term : null, ranges: [rangeIn(h, s) || (all || term ? 'all' : 'this_month')] };
 }
+const known = (state, q) => state.entries.some(e => plain(e.item).includes(plain(q)));
 function listReply(state, it, now, L) {
-  const range = it.ranges?.[0] || 'this_month', [a, b] = range === 'all' ? ['0000', '9999'] : rangeOf(range, now), find = plain(it.q);
-  const list = state.entries.filter(e => e.day >= a && e.day <= b && (!it.pay || paidBy(e, it.pay)) && (!it.name || same(e.cat, it.name)) && (!find || plain(e.item).includes(find) || plain(e.item) === find)).sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : y.id.slice(1) - x.id.slice(1)));
-  const what = [it.q || it.name, it.pay && payName(it.pay, L)].filter(Boolean).join(' · '), when = range === 'all' ? '' : ` (${pick(L, ...RANGE[range])})`, title = `*${what ? what[0].toUpperCase() + what.slice(1) + ' ' : pick(L, 'All ', 'Saare ', 'सभी ')}${pick(L, 'payments', 'payments', 'भुगतान')}*${when}`, n = list.length, unset = it.pay ? state.entries.filter(e => !e.pay && e.day >= a && e.day <= b).length : 0;
+  const range = it.ranges?.[0] || 'this_month', [a, b] = range === 'all' ? ['0000', '9999'] : rangeOf(range, now), miss = it.q && !known(state, it.q) ? it.q : null; if (miss) it = { ...it, q: null }; // a word that matches nothing: say so, and still show the rest
+  const find = plain(it.q), list = state.entries.filter(e => e.day >= a && e.day <= b && (!it.pay || paidBy(e, it.pay)) && (!it.name || same(e.cat, it.name)) && (!find || plain(e.item).includes(find))).sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : y.id.slice(1) - x.id.slice(1)));
+  const what = [it.q || it.name, it.pay && payName(it.pay, L)].filter(Boolean).join(' · '), when = range === 'all' ? '' : ` (${pick(L, ...RANGE[range])})`, title = (miss ? pick(L, `I found nothing for "${miss}". Here is the rest:`, `"${miss}" ke liye kuch nahi mila. Baaki ye hai:`, `"${miss}" के लिए कुछ नहीं मिला। बाकी यह है:`) + '\n\n' : '') + `*${what ? what[0].toUpperCase() + what.slice(1) + ' ' : pick(L, 'All ', 'Saare ', 'सभी ')}${pick(L, 'payments', 'payments', 'भुगतान')}*${when}`, n = list.length, unset = it.pay ? state.entries.filter(e => !e.pay && e.day >= a && e.day <= b).length : 0;
   const note = unset ? `\n\n` + pick(L, `${unset} expense${unset > 1 ? 's have' : ' has'} no payment method set.`, `${unset} kharche me payment method nahi hai.`, `${unset} खर्च में भुगतान का तरीका नहीं है।`) : '';
   if (!n) return say(`${title}\n${pick(L, 'Nothing found.', 'Kuch nahi mila.', 'कुछ नहीं मिला।')}${note}`);
   const rows = list.slice(0, 15).map(e => `${shortDay(e.day)}: ${e.item} · *${rupees(e.amount)}*${it.name || same(e.item, e.cat) ? '' : ' → ' + e.cat}${!it.pay && e.pay ? ' · ' + payName(e.pay, L) : ''}`);
@@ -877,7 +885,7 @@ function onText(state, text, now, source) {
   const L = state.lang, hi = welcome(state, L), p = state.pending;
   const family = F.familyText(state, text, now, L); if (family) return { ...family, replies: [...hi, ...family.replies] };
   if (/^(?:please )?send\b.*\d.*\bto\b/i.test(text)) text = text.replace(/\bsend\b/i, 'move'); // "send 500 from Food to Trip": not for a person, so it is between budgets
-  let it = parse(state, text, now);
+  let it = parse(state, ask(text), now);
   const tk = tokens(text), A = amountOf(tk)?.num ?? null, wrap = r => ({ ...r, replies: [...hi, ...r.replies] });
   const bare = it.intent === 'unknown' || (it.intent === 'expense' && it.items.length === 1 && !it.items[0].item);
   // An amount we cannot save gets a clear reason. An open question stays open, so the user can just send the right number.
@@ -956,6 +964,8 @@ function onText(state, text, now, source) {
     }
   }
   if (it.intent === 'unknown') return { replies: hi, needAI: true, fallback: unknown(L) };
+  // The rules found a word they cannot place. AI reads it once, and if that fails the list is still shown: a second message costs more.
+  if (it.intent === 'list' && it.q && !known(state, it.q) && state.entries.length) return { replies: hi, needAI: true, useful: true, fallback: listReply(state, it, now, L) };
   return wrap(execute(state, it, L, now, source));
 }
 export const handleAction = (state, id, now = new Date()) => stamp(state, onAction(state, id, now));

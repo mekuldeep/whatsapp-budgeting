@@ -72,8 +72,8 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     if (m.type === 'text') {
       const r = await change(userId, s => ({ ...E.handleText(s, m.text, now), state: structuredClone(s) }));
       if (!r.needAI) return r.replies;
-      try { await takeAI(userId, 'text'); const it = await ai.text(r.state, m.text, now); return [...r.replies, ...(await change(userId, s => E.handleIntent(s, it, now).replies))]; }
-      catch (e) { if (e.status) throw e; const f = aiReply(e, 'text'); return [...r.replies, f.text ? f : r.fallback]; }
+      try { await takeAI(userId, 'text'); const it = await ai.text(r.state, m.text, now); if (r.useful && ['unknown', 'offtopic', 'chat'].includes(it.intent)) return [...r.replies, r.fallback]; return [...r.replies, ...(await change(userId, s => E.handleIntent(s, it, now).replies))]; }
+      catch (e) { if (e.status) throw e; const f = aiReply(e, 'text'); return [...r.replies, f.text && !r.useful ? f : r.fallback]; }
     }
     const state = await store.load(userId); if (!state) throw fail(401, 'Please start again.');
     let it; const job = m.type === 'image' ? 'bill' : 'voice';
@@ -87,7 +87,7 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     try {
       if (it.heardOnly) { await takeAI(userId, 'text'); it = await ai.text(r.state, it.heard, now); }
       return [...out, ...(await change(userId, s => E.handleIntent(s, it, now, 'voice').replies))];
-    } catch (e) { if (e.status) throw e; const f = aiReply(e, 'text'); return [...out, f.text ? f : r.fallback]; }
+    } catch (e) { if (e.status) throw e; const f = aiReply(e, 'text'); return [...out, f.text && !r.useful ? f : r.fallback]; }
   }
 
   function check(m) {

@@ -57,7 +57,7 @@ async function handle(m) {
   }
   const text = m.type === 'audio' ? m.heard : m.text, r = E.handleText(state, text, now(), m.type === 'audio' ? 'voice' : 'text'), out = [...(m.type === 'audio' ? [{ text: `“${text.replace(/[*“”]/g, '')}”` }] : []), ...r.replies];
   if (!r.needAI) return out;
-  try { return [...out, ...E.handleIntent(state, await ask(E.textPrompt(state, text, now())), now(), m.type === 'audio' ? 'voice' : 'text').replies]; } catch (e) { const t = why(e); return [...out, t ? { text: t } : r.fallback]; }
+  try { return [...out, ...E.handleIntent(state, await ask(E.textPrompt(state, text, now())), now(), m.type === 'audio' ? 'voice' : 'text').replies]; } catch (e) { const t = why(e); return [...out, t && !r.useful ? { text: t } : r.fallback]; }
 }
 const books = () => ({ budgets: state.budgets, entries: state.entries, transfers: state.transfers, expires: null });
 export async function api(method, path, body = {}) {
