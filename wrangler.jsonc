@@ -9,6 +9,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "build": { "command": "node scripts/build-cloudflare.mjs" },
+  "rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }], // the fonts for PDF reports
   "ai": { "binding": "AI" }, // used for any job that has no key below
   "assets": { "directory": "./dist" },
   "durable_objects": { "bindings": [{ "name": "ACCOUNTS", "class_name": "Account" }, { "name": "PHONES", "class_name": "Phone" }] },

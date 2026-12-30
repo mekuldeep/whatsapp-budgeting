@@ -5,6 +5,10 @@ import { createAI } from '../ai/index.js';
 import { createApi, sessionOf, bearerOf, failed } from '../http.js';
 import { createService, fail } from '../service.js';
 import { objectStore } from './store.js';
+import regular from '../report/fonts/Mukta-Regular.ttf';
+import bold from '../report/fonts/Mukta-Bold.ttf';
+
+const fonts = () => ({ regular: new Uint8Array(regular), bold: new Uint8Array(bold) });
 
 const INDIA = 5.5 * 3600e3; // Cloudflare's clock is always UTC
 const ID = 64; // every secret starts with the ID of the user's object, then "_"
@@ -15,7 +19,7 @@ export class Account extends DurableObject {
     super(ctx, env);
     const ai = createAI({ cloudflareAI: env.AI, claudeKey: env.ANTHROPIC_API_KEY, claudeModel: env.CLAUDE_MODEL || 'claude-haiku-5-5', sarvamKey: env.SARVAM_API_KEY, geminiKey: env.GEMINI_API_KEY, geminiModel: env.GEMINI_MODEL || 'gemini-3.5-flash-lite' });
     this.store = objectStore(ctx.storage);
-    const service = createService({ store: this.store, ai, aiDailyLimit: +env.AI_DAILY_LIMIT || 50, prefix: ctx.id.toString() + '_', shift: INDIA, net: network(env, ctx.id.toString()) });
+    const service = createService({ store: this.store, ai, aiDailyLimit: +env.AI_DAILY_LIMIT || 50, prefix: ctx.id.toString() + '_', shift: INDIA, net: network(env, ctx.id.toString()), fonts });
     this.service = service;
     this.api = createApi({ service, accessCode: env.APP_ACCESS_CODE, production: true });
   }

@@ -4,6 +4,7 @@
 // execute(state, intent, lang, now) -> {replies}   (intent comes from the rules or from an AI)
 
 import * as F from './family.js';
+import * as R from './report.js';
 export const receive = (state, ev, now = new Date()) => stamp(state, { replies: F.receive(state, ev, now) }).replies;
 export const CATEGORIES = ['Food', 'Coffee', 'Groceries', 'Travel', 'Fuel', 'Bills', 'Shopping', 'Health', 'Fun', 'Other'];
 
@@ -256,7 +257,7 @@ function wipeIn(state, tk, s, budgetWord) {
   return { intent: reset ? 'reset_budget' : 'delete_budget', all, ids: near ? [near.id] : ids, name: ids.length || near ? null : name || null };
 }
 // Budgets named in a message, in the order they appear.
-function namedBudgets(state, tk) {
+export function namedBudgets(state, tk) {
   const s = ' ' + tk.map(t => t.n).join(' ') + ' ';
   return state.budgets.map(b => ({ b, i: s.indexOf(' ' + b.name.toLowerCase() + ' ') })).filter(x => x.i >= 0).sort((a, b) => a.i - b.i).map(x => ({ ...x, s }));
 }
@@ -508,7 +509,8 @@ function summary(state, ranges, name, now, L, pay) {
     return [`${head}\n${pick(L, 'Total', 'Total', 'कुल')}${name ? ` ${name}` : ''}${pay ? ` ${payName(pay, L)}` : ''}: *${rupees(t.total)}*`, ...(name ? [] : t.by.map(([c, v]) => `${c}: ${rupees(v)}`)), ...(!pay && t.how.some(x => x[0]) ? [`${pick(L, 'Paid by', 'Payment', 'भुगतान')}: ${t.how.map(([k, v]) => `${payName(k, L) || pick(L, 'not set', 'pata nahi', 'पता नहीं')} ${rupees(v)}`).join(', ')}`] : [])].join('\n');
   });
   if (name && ranges.includes('this_month')) blocks.push(leftLine(state, name, now, L));
-  return say(blocks.filter(Boolean).join('\n\n'));
+  const m = ranges.length === 1 && /month$/.test(ranges[0]) && totals(state, ...rangeOf(ranges[0], now), name, pay).count ? R.reportButton(ranges[0] === 'last_month' ? prevMonth(monthKey(now)) : monthKey(now), name, pay, L) : null;
+  return say(blocks.filter(Boolean).join('\n\n'), m ? { buttons: [btn(m.id, m.title)] } : undefined);
 }
 const shortLeft = (x, L) => (x.goal ? `${rupees(x.left)} ${pick(L, 'saved', 'jama', 'जमा')}` : x.left < 0 ? `${rupees(-x.left)} ${pick(L, 'over', 'zyada', 'ज़्यादा')}` : `${rupees(x.left)} ${pick(L, 'left', 'bacha', 'बचे')}`);
 function leftReply(state, name, now, L) {
@@ -752,6 +754,7 @@ export function execute(state, it, L, now = new Date(), source) {
     }
     case 'dashboard': return out(say(pick(L, `Here is your private dashboard link. It expires in ${LINK_MINUTES} minutes.`, `Ye aapka private dashboard link hai. ${LINK_MINUTES} minute me expire ho jayega.`, `यह आपका निजी डैशबोर्ड लिंक है। ${LINK_MINUTES} मिनट में बंद हो जाएगा।`), { link: { token: makeLink(state, now), title: pick(L, 'Open dashboard', 'Dashboard kholein', 'डैशबोर्ड खोलें') } }));
     case 'summary': return out(summary(state, it.ranges?.length ? it.ranges : ['this_month'], it.name && (findBudget(state, it.name)?.name || CATEGORIES.find(c => same(c, it.name)) || null), now, L, it.pay));
+    case 'report': return out(R.reportReply(state, it.from ? it : { ...it, ...R.rangeForAI(it.ranges?.[0], now) }, now, L));
     case 'list': return out(listReply(state, { ...it, name: it.name && (looseBudget(state, it.name)?.name || CATEGORIES.find(c => same(c, it.name)) || null), q: it.q || (it.name && !looseBudget(state, it.name) && !CATEGORIES.some(c => same(c, it.name)) ? it.name : null) }, now, L));
     case 'pay': { const e = newest(state); return out(e ? setPay(state, e, it.pay, L) : say(pick(L, 'There is no expense to mark yet. Try "chai 20 cash".', 'Abhi koi kharcha nahi hai. Likhiye: "chai 20 cash".', 'अभी कोई खर्च नहीं है। लिखिए: "चाय 20 नकद"।'))); }
     case 'left': return out(leftReply(state, findBudget(state, it.name)?.name, now, L));
@@ -845,8 +848,8 @@ export function execute(state, it, L, now = new Date(), source) {
 }
 const unknown = L => say(pick(L, 'I didn\'t understand that. Try "coffee 120", "summary this week" or "create a Food budget of ₹5,000".', 'Samajh nahi aaya. Likhiye: "chai 20", "is hafte ka kharcha" ya "Food ka 5000 ka budget banao".', 'समझ नहीं आया। लिखिए: "चाय 20", "इस हफ्ते का खर्च" या "फूड का 5000 का बजट बनाओ"।'));
 const help = L => say(pick(L,
-  'Tell me what you spend and I will keep count.\n\n*Add:* coffee 120 cash\n*Ask:* summary this week\n*List:* show all UPI payments\n*Check:* can I afford shoes for 2000\n*Budget:* create a Coffee budget of ₹1,000\n*Move:* move 500 from Food to Trip\n*Rename:* rename Food to Groceries\n*Start over:* reset Food budget, delete all budgets\n*Family:* add my brother 98564 76548, split, show my family\n*Fix:* undo\n*See all:* dashboard\n\nYou can also send a voice note or a bill photo.',
-  'Kharcha bataiye, hisaab main rakhunga.\n\n*Likho:* chai pe 20 rupaye cash\n*Poocho:* is hafte kitna kharcha hua\n*List:* saare UPI payment dikhao\n*Check:* kya main 2000 ke shoes le sakta hoon\n*Budget:* Coffee ka 1000 ka budget banao\n*Transfer:* Food se Trip me 500 daalo\n*Naam badlo:* Food ka naam Khana kar do\n*Naya shuru:* Food budget reset karo, saare budget hatao\n*Family:* bhai 98564 76548 ko family me jodo, 50 percent bhai ko bhejo\n*Galti:* undo\n*Sab dekho:* dashboard\n\nVoice note ya bill photo bhi bhej sakte hain.',
+  'Tell me what you spend and I will keep count.\n\n*Add:* coffee 120 cash\n*Ask:* summary this week\n*List:* show all UPI payments\n*PDF:* send my December report\n*Check:* can I afford shoes for 2000\n*Budget:* create a Coffee budget of ₹1,000\n*Move:* move 500 from Food to Trip\n*Rename:* rename Food to Groceries\n*Start over:* reset Food budget, delete all budgets\n*Family:* add my brother 98564 76548, split, show my family\n*Fix:* undo\n*See all:* dashboard\n\nYou can also send a voice note or a bill photo.',
+  'Kharcha bataiye, hisaab main rakhunga.\n\n*Likho:* chai pe 20 rupaye cash\n*Poocho:* is hafte kitna kharcha hua\n*List:* saare UPI payment dikhao\n*PDF:* is mahine ki PDF bhejo\n*Check:* kya main 2000 ke shoes le sakta hoon\n*Budget:* Coffee ka 1000 ka budget banao\n*Transfer:* Food se Trip me 500 daalo\n*Naam badlo:* Food ka naam Khana kar do\n*Naya shuru:* Food budget reset karo, saare budget hatao\n*Family:* bhai 98564 76548 ko family me jodo, 50 percent bhai ko bhejo\n*Galti:* undo\n*Sab dekho:* dashboard\n\nVoice note ya bill photo bhi bhej sakte hain.',
   'खर्च बताइए, हिसाब मैं रखूँगा।\n\n*लिखें:* चाय पर 20 रुपये नकद\n*पूछें:* इस हफ्ते कितना खर्च हुआ\n*सूची:* सभी UPI भुगतान दिखाओ\n*जाँचें:* क्या मैं 2000 के जूते ले सकता हूँ\n*बजट:* कॉफी का 1000 का बजट बनाओ\n*ट्रांसफर:* Food से Trip में 500 डालो\n*नाम बदलें:* Food का नाम खाना रखो\n*नई शुरुआत:* Food बजट रीसेट करो, सभी बजट हटाओ\n*परिवार:* भाई 98564 76548 को परिवार में जोड़ो, 50 प्रतिशत भाई को भेजो\n*गलती:* वापस\n*सब देखें:* डैशबोर्ड\n\nवॉइस नोट या बिल की फ़ोटो भी भेज सकते हैं।'));
 
 /* ---------- old buttons ---------- */
@@ -867,7 +870,7 @@ export function compact(replies) {
   const out = [];
   for (const x of replies) {
     const a = out.at(-1);
-    if (a && !a.buttons && !a.list && !a.link && a.text.length + x.text.length < 1000) out[out.length - 1] = { ...x, text: a.text + '\n\n' + x.text }; else out.push(x);
+    if (a && !a.buttons && !a.list && !a.link && !a.file && a.text.length + x.text.length < 1000) out[out.length - 1] = { ...x, text: a.text + '\n\n' + x.text }; else out.push(x);
   }
   return out;
 }
@@ -885,7 +888,7 @@ function onText(state, text, now, source) {
   const L = state.lang, hi = welcome(state, L), p = state.pending;
   const family = F.familyText(state, text, now, L); if (family) return { ...family, replies: [...hi, ...family.replies] };
   if (/^(?:please )?send\b.*\d.*\bto\b/i.test(text)) text = text.replace(/\bsend\b/i, 'move'); // "send 500 from Food to Trip": not for a person, so it is between budgets
-  let it = parse(state, ask(text), now);
+  const paid = payIn(state, text); let it = R.reportIn(state, paid && !paid.many ? paid.rest : text, now, paid?.pay) || parse(state, ask(text), now);
   const tk = tokens(text), A = amountOf(tk)?.num ?? null, wrap = r => ({ ...r, replies: [...hi, ...r.replies] });
   const bare = it.intent === 'unknown' || (it.intent === 'expense' && it.items.length === 1 && !it.items[0].item);
   // An amount we cannot save gets a clear reason. An open question stays open, so the user can just send the right number.
@@ -975,6 +978,7 @@ function onAction(state, full, now) {
   if (k.startsWith('fam')) return F.familyAction(state, k, v, ref, now, L);
   const stale = () => one(say(pick(L, 'That choice is no longer active. Please start again.', 'Ye option ab active nahi hai. Dobara shuru kijiye.', 'यह विकल्प अब सक्रिय नहीं है। दोबारा शुरू करें।')));
   if (k === 'undo' && ref && String(state.undo.at(-1)?.n) !== ref) return one(say(pick(L, 'That was already undone, or something changed after it. Type "undo" to take back the latest change.', 'Ye pehle hi undo ho chuka hai, ya iske baad kuch badla hai. Aakhri badlaav hataane ke liye "undo" likhiye.', 'यह पहले ही वापस हो चुका है, या इसके बाद कुछ बदला है। आख़िरी बदलाव हटाने के लिए "वापस" लिखें।')));
+  if (k === 'pdf') { const q = R.fromButton(v); return q ? one(R.reportReply(state, q, now, L)) : stale(); }
   const mine = ['recat', 'rc', 'rcn', 'mk', 'pay'].includes(k) ? (ref ? state.entries.find(e => e.id === ref) : newest(state)) : null;
   if (['recat', 'rc', 'rcn', 'mk', 'pay'].includes(k)) { if (!mine) return stale(); } else if (k !== 'undo' && k !== 'transfer' && ref && String(p?.n) !== ref) return stale();
   if (k === 'undo' || k === 'cancel') return execute(state, { intent: k }, L, now);
@@ -1041,6 +1045,7 @@ Reply with only one JSON object with "intent" and "lang" ("en", "hi" for Devanag
 - "expense": items:[{"item":short name,"amount":number,"cat":a budget or category,"day":"YYYY-MM-DD","pay":"upi","credit","debit","card","bank","cash" or null if not said}] for money already spent
 - "summary": ranges:[any of "today","yesterday","this_week","last_week","this_month","last_month"], name:budget or null, pay:as in "list" or null
 - "list": name:a budget, category or item, or null, pay:"upi","credit","debit","card","bank","cash" or null, ranges:[one of the above or "all"] (wants to see the individual payments)
+- "report": the same fields as "list" (wants a PDF, file, statement or export)
 - "left": name:budget or null (asking what is left)
 - "month_end": last:true for last month
 - "budget": name, amount:number or null, goal:true for savings goals (create or change a budget)
@@ -1063,7 +1068,7 @@ export function billPrompt(state, now = new Date()) {
 Reply with only one JSON object: {"intent":"bill","shop":name or null,"amount":final amount paid including tax as a number or null,"day":"YYYY-MM-DD" or null,"cat":one of ${JSON.stringify([...new Set([...state.budgets.map(b => b.name), ...CATEGORIES])])},"pay":how it was paid as printed, one of "upi","credit","debit","card","bank","cash", or null if not shown,"unclear":true if the total is hard to read, handwritten and ambiguous, or you are unsure}
 Indian dates are day first. If it is not a bill, reply {"intent":"unknown"}. Never guess an amount.`;
 }
-const INTENTS = new Set(['expense', 'summary', 'left', 'month_end', 'budget', 'rename', 'delete_budget', 'reset_budget', 'transfer', 'correct', 'undo', 'dashboard', 'help', 'income', 'bill', 'list', 'afford', 'chat', 'offtopic', 'unknown']);
+const INTENTS = new Set(['expense', 'summary', 'report', 'left', 'month_end', 'budget', 'rename', 'delete_budget', 'reset_budget', 'transfer', 'correct', 'undo', 'dashboard', 'help', 'income', 'bill', 'list', 'afford', 'chat', 'offtopic', 'unknown']);
 export function cleanIntent(x, now = new Date()) { // nothing from an AI is used before it passes here
   if (!x || typeof x !== 'object' || !INTENTS.has(x.intent)) return { intent: 'unknown' };
   const num = v => (typeof v === 'number' && isFinite(v) && v > 0 && v <= 1e8 ? r2(v) : null);
@@ -1072,7 +1077,7 @@ export function cleanIntent(x, now = new Date()) { // nothing from an AI is used
   return {
     intent: x.intent, pay: Object.hasOwn(PAY, x.pay || '') ? x.pay : undefined, amount: num(x.amount), name: str(x.name), from: str(x.from), to: str(x.to), cat: str(x.cat), shop: str(x.shop), heard: typeof x.heard === 'string' ? x.heard.trim().slice(0, 500) : undefined, day: x.day ? day(x.day) : undefined,
     goal: x.goal === true || undefined, last: x.last === true, unclear: x.unclear === true, lang: ['en', 'hi', 'hg'].includes(x.lang) ? x.lang : undefined,
-    ranges: Array.isArray(x.ranges) ? x.ranges.filter(r => RANGE[r] || (r === 'all' && x.intent === 'list')).slice(0, 4) : undefined,
+    ranges: Array.isArray(x.ranges) ? x.ranges.filter(r => RANGE[r] || (r === 'all' && ['list', 'report'].includes(x.intent))).slice(0, 4) : undefined,
     items: Array.isArray(x.items) ? x.items.slice(0, 10).map(i => ({ item: str(i?.item) || '', amount: num(i?.amount), cat: str(i?.cat) || 'Other', day: day(i?.day), ...(Object.hasOwn(PAY, i?.pay || '') && { pay: i.pay }) })).filter(i => i.amount) : undefined,
   };
 }

@@ -29,7 +29,8 @@ function bubble(html, who, at, live, extra = '') { // the first bubble of a turn
 }
 const icon = i => `<svg class="i"><use href="#i-${i}"/></svg>`;
 function addReply(r, at, live) {
-  bubble(fmt(r.text || ''), 'bot', at, live);
+  const doc = r.file && `<a class="doc" target="_blank" rel="noopener" href="${esc('/api/report?' + new URLSearchParams(Object.entries(r.file.q).filter(x => x[1])))}"><b>PDF</b><span>${esc(r.file.name)}<small>Tap to open</small></span></a>`;
+  const b = bubble(doc ? `${doc}<span class="cap">${fmt(r.text || '')}</span>` : fmt(r.text || ''), 'bot', at, live, doc ? 'file' : ''); if (doc && backend.openFile) b.querySelector('.doc').onclick = e => { e.preventDefault(); backend.openFile(r.file).then(bad => bad && toast(bad)); };
   if (r.buttons) add(el(`<div class="opts">${r.buttons.map(b => `<button data-a="${esc(b.id)}">${esc(b.title)}</button>`).join('')}</div>`), live);
   if (r.list) { const o = add(el(`<div class="opts"><button>${icon('list')}${esc(r.listTitle || 'Choose')}</button></div>`), live); o.dataset.ids = JSON.stringify(r.list.map(x => x.id)); o.firstChild.onclick = () => sheet(r, o); }
   if (r.link?.token) { const o = add(el(`<div class="opts"><a target="_blank" rel="noopener" href="./dashboard#${encodeURIComponent(r.link.token)}">${icon('out')}${esc(r.link.title)}</a></div>`), live); if (backend.openLink) o.firstChild.onclick = e => { e.preventDefault(); const bad = backend.openLink(r.link.token); if (bad) toast(bad); }; }

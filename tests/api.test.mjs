@@ -1,3 +1,4 @@
+import { fonts } from '../src/report/fonts.js';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 process.env.TZ = 'Asia/Kolkata';
@@ -11,7 +12,7 @@ const wait = async () => { if (delay) await new Promise(r => setTimeout(r, delay
 const ai = { text: wait, bill: wait, voice: wait };
 before(async () => {
   db = await openDb({ databaseUrl: process.env.TEST_DATABASE_URL, dataDir: 'memory://' }); await migrate(db); await migrate(db); // TEST_DATABASE_URL must point to an empty test database
-  const service = createService({ store: pgStore(db), ai, aiDailyLimit: 4, clock: () => time || new Date() });
+  const service = createService({ store: pgStore(db), ai, fonts, aiDailyLimit: 4, clock: () => time || new Date() });
   server = await listen(createHandler({ service, accessCode: 'team-code-1' }), 0); url = 'http://127.0.0.1:' + server.address().port;
 });
 after(async () => { server.close(); server.closeAllConnections(); await db.close(); });
@@ -81,4 +82,11 @@ test('family: an invite waits for a new number, and a shared expense reaches the
   const m = await user('9812345678'); await send(m, 'add my brother 9856476548 in this chat'); await press(m, await send(m, 'Rahul'), 'Send invite'); const v = await user('9856476548'); let got = await notes(v); assert.match(got[0].replies[0].text, /wants to add you/); await press(v, got[0], 'Accept'); assert.match((await notes(m))[0].replies[0].text, /accepted/);
   await send(m, 'electricity bill 5000 upi'); await press(m, await send(m, 'send 50 percent to bhai'), 'Yes, send'); got = await notes(v, got[0].seq); assert.match(got[0].replies[0].text, /Your part: \*₹2,500\*/); assert.match(text(await send(v, 'summary this month')), /₹2,500/);
   assert.equal((await notes(v, got[0].seq)).length, 0); await send(m, 'undo'); assert.match((await notes(v, got[0].seq))[0].replies[0].text, /took back/); const w = await user('9000000001'); assert.equal((await notes(w)).length, 0); assert.equal((await call('GET', '/api/updates?after=0')).status, 401);
+});
+
+test('a PDF report opens only for the person it belongs to', async () => {
+  const a = await user('9000000011'), b = await user('9000000012'); await send(a, 'chai aur दूध 450 upi'); const r = await send(a, 'send my report'), f = r.replies.at(-1).file; assert.match(f.name, /^Hisaab-.*\.pdf$/);
+  const get = async (h, q) => { const x = await fetch(url + '/api/report?' + new URLSearchParams(Object.entries(q).filter(z => z[1])), { headers: h ? { cookie: h.cookie } : {} }); return { status: x.status, type: x.headers.get('content-type'), bytes: Buffer.from(await x.arrayBuffer()) }; };
+  const mine = await get(a, f.q); assert.equal(mine.status, 200); assert.equal(mine.type, 'application/pdf'); assert.equal(mine.bytes.subarray(0, 5).toString(), '%PDF-'); assert.equal((await get(null, f.q)).status, 401); assert.equal((await get(a, { from: 'x', to: 'y' })).status, 400);
+  const other = await get(b, f.q); assert.equal(other.status, 200); assert.ok(other.bytes.length < mine.bytes.length); // b sees only an empty report of their own
 });

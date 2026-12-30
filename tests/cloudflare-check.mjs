@@ -12,7 +12,7 @@ const text = r => { assert.equal(r.status, 200, JSON.stringify(r)); return r.rep
 const user = async (phone = '9000000000') => { const r = await call('POST', '/api/session', { phone, code }); assert.equal(r.status, 200, JSON.stringify(r)); assert.match(r.set, /HttpOnly; SameSite=Strict.*Secure/); return { cookie: r.set.split(';')[0] }; };
 try {
   for (let i = 0; ; i++) { try { if ((await fetch(url + '/api/health')).ok) break; } catch { /* starting */ } if (i > 120) throw new Error('The simulator did not start.\n' + log); await new Promise(r => setTimeout(r, 500)); }
-  for (const f of ['/', '/dashboard', '/app.js', '/engine.js', '/family.js', '/styles.css']) { const r = await fetch(url + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-security-policy') || '', /default-src 'none'/, f); }
+  for (const f of ['/', '/dashboard', '/app.js', '/engine.js', '/family.js', '/report.js', '/styles.css']) { const r = await fetch(url + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-security-policy') || '', /default-src 'none'/, f); }
   for (const f of ['/.env', '/src/config.js', '/wrangler.jsonc', '/_headers']) assert.equal((await fetch(url + f)).status, 404, f);
   assert.deepEqual([(await call('GET', '/api/me')).needsCode, (await call('POST', '/api/session', { phone: '9000000000', code: 'wrong' })).status], [true, 403]);
   const a = await user(), b = await user();
@@ -26,6 +26,9 @@ try {
   const e = await call('POST', '/api/dashboard', { op: 'saveEntry', data: { id: d.entries[0].id, item: 'Latte', amount: 20.5, cat: 'Coffee', day: today } }, h); assert.equal(e.result, 'ok'); assert.match(text(await send(a, 'coffee budget')), /₹858.50/);
   assert.equal((await call('GET', '/api/dashboard', null, { authorization: 'Bearer ' + t.slice(0, -1) + (t.endsWith('A') ? 'B' : 'A') })).status, 401); assert.equal((await call('GET', '/api/dashboard', null, { authorization: 'Bearer ' + 'a'.repeat(64) + '_x' })).status, 401);
   assert.equal((await call('GET', '/api/me', null, { cookie: 'hisaab=' + t })).signedIn, false); assert.ok(!JSON.stringify((await call('GET', '/api/me', null, a)).history).includes(t));
+  // a PDF report, with Hindi, made inside the simulator
+  await send(a, 'दूध 45 upi'); const pdf = (await send(a, 'send my report')).replies.at(-1).file, file = async h => { const z = await fetch(url + '/api/report?' + new URLSearchParams(Object.entries(pdf.q).filter(v => v[1])), { headers: h }); return { status: z.status, type: z.headers.get('content-type'), start: Buffer.from(await z.arrayBuffer()).subarray(0, 5).toString() }; };
+  assert.deepEqual(await file(a), { status: 200, type: 'application/pdf', start: '%PDF-' }); assert.equal((await file({})).status, 401);
   // family: an invite waits for a number with no account, then two people share an expense
   const press = async (h, r, title) => { const x = r.replies.flatMap(z => z.buttons || []).find(z => z.title === title); assert.ok(x, title + ' in ' + JSON.stringify(r)); return send(h, { type: 'action', action: x.id }); }, notes = async (h, after = 0) => { const z = await call('GET', '/api/updates?after=' + after, null, h); assert.equal(z.status, 200); return z.notes; };
   const m = await user('9812345678'); await send(m, 'add my brother 9856476548 in this chat'); await press(m, await send(m, 'Rahul'), 'Send invite');

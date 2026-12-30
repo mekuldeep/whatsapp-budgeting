@@ -1,6 +1,7 @@
 // Everything the product does, with no knowledge of HTTP or of where data is kept (that is the store). The web API uses it now; a WhatsApp webhook can call the same functions.
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import * as E from './core/engine.js';
+import { reportData, cleanReport } from './core/report.js';
 import { IMAGE_TYPES, AUDIO_TYPES } from './ai/gemini.js';
 
 const hash = t => createHash('sha256').update(t).digest('hex');
@@ -9,7 +10,7 @@ const SESSION_DAYS = 30, PER_MINUTE = 30;
 
 // prefix: put before every secret this service gives out (Cloudflare uses it to find the account). shift: milliseconds to add so that the
 // engine sees Indian time where the server's own clock cannot be set to it.
-export function createService({ store, ai, aiDailyLimit = 50, clock = () => new Date(), prefix = '', shift = 0, net = store.net }) {
+export function createService({ store, ai, aiDailyLimit = 50, clock = () => new Date(), prefix = '', shift = 0, net = store.net, fonts }) {
   const posting = new Map(); // how many family messages each account still has to send, so most messages need no extra read
   const indian = () => new Date(clock().getTime() + shift);
   const newToken = (kind, expires, secret = randomBytes(24).toString('base64url')) => ({ value: prefix + secret, row: { hash: hash(prefix + secret), kind, expires } });
@@ -131,6 +132,12 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     return store.erase(userId);
   };
   const updates = async (userId, after) => ({ notes: await store.notes(userId, after) });
+  // The file is made when it is opened, so nothing extra is stored.
+  async function report(userId, raw) {
+    const q = cleanReport(raw); if (!q || !fonts) throw fail(400, 'That report cannot be made.');
+    const s = await store.load(userId); if (!s) throw fail(401, 'Please start again.');
+    const d = reportData(s, q, indian()), { makePdf } = await import('./report/pdf.js'); return { name: d.file, bytes: await makePdf(d, await fonts()) };
+  }
   const signOut = value => store.dropToken(hash(String(value)));
-  return { startWeb, whoIs, message, receive, flush, updates, posting, me, dashboard, edit, erase, signOut };
+  return { startWeb, whoIs, message, receive, flush, updates, posting, me, report, dashboard, edit, erase, signOut };
 }

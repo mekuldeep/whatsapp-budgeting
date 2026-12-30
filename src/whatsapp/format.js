@@ -9,11 +9,15 @@ function parts(text, max) { // splits at a line break when a text is too long
 }
 const must = (ok, what) => { if (!ok) throw new Error('WhatsApp does not allow this: ' + what); };
 
-export function toWhatsApp(reply, { to, dashboardUrl }) {
+export function toWhatsApp(reply, { to, dashboardUrl, fileId }) { // fileId: a file is uploaded to Meta first, which gives it an id
   const wrap = x => ({ messaging_product: 'whatsapp', recipient_type: 'individual', to, ...x }), plain = t => wrap({ type: 'text', text: { body: t, preview_url: false } });
   const max = reply.list ? LIMITS.listBody : reply.buttons || reply.link ? LIMITS.body : LIMITS.text, all = parts(reply.text, max), body = { text: all.at(-1) }, before = all.slice(0, -1).map(plain);
   must(body.text.trim(), 'an empty message'); must([reply.buttons, reply.list, reply.link].filter(Boolean).length <= 1, 'two kinds of controls in one message');
   const send = interactive => [...before, wrap({ type: 'interactive', interactive })];
+  if (reply.file) {
+    must(!reply.buttons && !reply.list && !reply.link, 'a file with buttons'); must(fileId && size(reply.file.name) <= 240, 'a file without an id or with a long name'); must(size(reply.text) <= LIMITS.body, 'a long caption');
+    return [wrap({ type: 'document', document: { id: fileId, filename: reply.file.name, caption: reply.text } })];
+  }
   if (reply.buttons) {
     const t = reply.buttons.map(b => b.title);
     must(t.length >= 1 && t.length <= LIMITS.buttons, 'more than 3 buttons'); must(new Set(t).size === t.length, 'two buttons with the same name');

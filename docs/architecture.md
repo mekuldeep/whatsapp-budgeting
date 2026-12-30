@@ -13,6 +13,8 @@ A message goes through the same steps wherever it comes from. The web chat uses 
 | Path | Purpose |
 | --- | --- |
 | `src/core/engine.js` | Language rules, budget maths and replies; no network or database |
+| `src/core/report.js` | Understands report requests and collects the numbers |
+| `src/report/pdf.js` | Draws the PDF with pdf-lib and fontkit; the Mukta font covers English and Hindi |
 | `src/core/family.js` | Family members, shared expenses, money owed; no network or database |
 | `src/service.js` | Accounts, messages, dashboard changes and limits |
 | `src/http.js` | Web API, shared by Node and Cloudflare |

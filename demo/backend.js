@@ -71,6 +71,14 @@ export async function api(method, path, body = {}) {
   if (at === 'DELETE /api/session') { state = null; history = []; save(); return { ok: true }; }
   throw err(404, 'Not found.');
 }
+// Makes the PDF in the browser. The page may only save files through Claude, so visitors without that get a message.
+export async function openFile(f) {
+  try {
+    const save = await cap('downloads'); if (!save) return 'PDF download is not available in this view.';
+    const [{ makePdf, fonts }, { reportData }] = await Promise.all([import('./pdf.js'), import('./report.js')]), bytes = await makePdf(reportData(state, f.q, now()), fonts);
+    await save.save({ filename: f.name.replace(/[^\w.-]+/g, '-'), data: new Blob([bytes], { type: 'application/pdf' }) }); return null;
+  } catch (e) { return /declin|denied|cancel/i.test(`${e.code} ${e.message}`) ? null : 'The PDF could not be saved. Please try again.'; }
+}
 export function openLink(token) {
   if (!E.linkValid(state, token, now())) return 'That link has expired. Type "dashboard" to get a new one.';
   const box = document.createElement('div'); box.className = 'linkview'; box.innerHTML = '<header class="linkbar"><b>Private dashboard</b><button>Back to chat</button></header><main></main>'; document.body.append(box);

@@ -53,7 +53,7 @@ function target(s, w) {
 }
 const GUIDED = /^(?:(?:i|we|want|wanna|to|please|can|you|lets?|s|ok|okay) )*(?:split|share|divide|baanto|baant|बाँटो|बांटो|शेयर)(?: (?:it|this|that|an?|the|my|last|expense|bill|amount|money|with|family|someone|do|karo|kar|करो|option))*$/;
 function readShare(s, raw) {
-  const { text, note } = splitNote(raw), phone = phoneIn(text), t = digits(text).replace(PHONE, ' ').toLowerCase().replace(/(\d),(?=\d{2,3}\b)/g, '$1'), w = words(t), j = w.join(' '); if (!SHARE.test(j)) return null;
+  const { text, note } = splitNote(raw), phone = phoneIn(text), t = digits(text).replace(PHONE, ' ').toLowerCase().replace(/(\d),(?=\d{2,3}\b)/g, '$1'), w = words(t), j = w.join(' '); if (!SHARE.test(j) || /(^| )(pdf|statement|report|excel|csv|export)( |$)/.test(j)) return null;
   if (GUIDED.test(j)) return { guided: true, last: /(^| )(it|this|that|last)( |$)/.test(j), note, who: [] };
   const has = x => new RegExp(`(^| )(${x})( |$)`).test(j), pc = t.match(/(\d{1,3}(?:\.\d+)?)\s*(?:%|percent|per cent|pratishat|प्रतिशत)/), equal = has('equal|equally|half|aadha|barabar|आधा|बराबर'), full = has('full|all|whole|poora|pura|assign'), split = has('share|split|divide|baanto|baant|baato|शेयर|बाँटो|बांटो');
   const nums = tokens(pc ? t.replace(pc[0], ' ') : t).filter(x => x.num > 0).map(x => r2(x.num)), g = target(s, w), who = phone ? s.family.filter(f => f.phone === phone) : g.who, onlyAmount = nums.length === 1 && w.every(x => /^\d/.test(x) || DROP_ITEM.test(x));

@@ -35,6 +35,11 @@ export function createApi({ service, accessCode = '', production = false, limite
       const w = await service.whoIs(sessionOf(req), 'session'); if (!w) throw fail(401, 'Please start again.');
       return json(await service.updates(w.userId, Math.max(0, parseInt(new URL(req.url).searchParams.get('after'), 10) || 0)));
     }
+    if (at === 'GET /api/report') { // a PDF of the signed-in person's own expenses
+      const w = await service.whoIs(sessionOf(req), 'session'); if (!w) throw fail(401, 'Please start again.');
+      const r = await service.report(w.userId, Object.fromEntries(new URL(req.url).searchParams)), { 'content-security-policy': _, ...safe } = HEADERS; // that policy stops some browsers from showing a PDF
+      return new Response(r.bytes, { headers: { ...safe, 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-disposition': `inline; filename="Hisaab.pdf"; filename*=UTF-8''${encodeURIComponent(r.name)}` } });
+    }
     if (at === 'POST /api/session') {
       const b = await body(req);
       if (accessCode) {

@@ -27,6 +27,9 @@ async def main():
             await g.click('#photo'); await g.keyboard.press('Escape'); assert await g.locator('#attach').is_hidden()
             await g.click('#photo'); await g.click('#takePhoto'); await g.wait_for_selector('dialog [data-s]:not([disabled])'); await g.click('dialog [data-s]'); await g.wait_for_selector('dialog [data-r]:not([hidden])'); await g.wait_for_timeout(300); await g.screenshot(path='/tmp/c2.png')
             await g.click('dialog [data-r]'); await g.click('dialog [data-s]'); await g.wait_for_selector('dialog [data-r]:not([hidden])'); await g.click('dialog [data-s]'); await g.locator('#thread .bot:has-text("472.50")').nth(1).wait_for(); assert await g.evaluate("!document.querySelector('#dlg').open")
+            await say('send my report', 'Total spent'); await g.wait_for_timeout(400); await g.screenshot(path='/tmp/u_pdf.png')
+            async with c.expect_page() as np: await g.click('#thread .doc')
+            await (await np.value).close(); pdf = await c.request.get('http://localhost:8137' + await g.get_attribute('#thread .doc', 'href')); assert pdf.status == 200 and (await pdf.body())[:5] == b'%PDF-'
             await say('move 500 from Food to Trip', 'Move'); await g.click('#thread button[data-a^="tok"]'); await g.wait_for_selector('#thread .bot:has-text("Moved")'); assert await g.locator('#thread .opts:has([data-a^="tok"]) button:not([disabled])').count() == 0
             await say('samosa 45', 'How did you pay?'); await g.wait_for_timeout(500); await g.screenshot(path='/tmp/y1.png'); await g.click('#thread .opts:last-child button'); await g.wait_for_timeout(500); await g.screenshot(path='/tmp/y2.png'); await g.click('.sheet [data-id^="pay:upi"]'); await g.wait_for_selector('#thread .bot:has-text("Paid by UPI")')
             await say('dashboard', 'private dashboard link')
