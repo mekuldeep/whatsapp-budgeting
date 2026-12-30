@@ -24,6 +24,10 @@ async function body(req) {
 export function createApi({ service, accessCode = '', production = false, limiter }) {
   const cookie = (v, age) => `hisaab=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${production ? '; Secure' : ''}`;
   const json = (o, extra = {}) => new Response(JSON.stringify(o), { headers: { ...HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store', ...extra } });
+  async function pdf(w, req) {
+    const r = await service.report(w.userId, Object.fromEntries(new URL(req.url).searchParams)), { 'content-security-policy': _, ...safe } = HEADERS; // that policy stops some browsers from showing a PDF
+    return new Response(r.bytes, { headers: { ...safe, 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-disposition': `inline; filename="Hisaab.pdf"; filename*=UTF-8''${encodeURIComponent(r.name)}` } });
+  }
   async function route(req, ip) {
     const path = new URL(req.url).pathname, at = `${req.method} ${path}`;
     if (at === 'GET /api/health') return json({ ok: true });
@@ -37,8 +41,7 @@ export function createApi({ service, accessCode = '', production = false, limite
     }
     if (at === 'GET /api/report') { // a PDF of the signed-in person's own expenses
       const w = await service.whoIs(sessionOf(req), 'session'); if (!w) throw fail(401, 'Please start again.');
-      const r = await service.report(w.userId, Object.fromEntries(new URL(req.url).searchParams)), { 'content-security-policy': _, ...safe } = HEADERS; // that policy stops some browsers from showing a PDF
-      return new Response(r.bytes, { headers: { ...safe, 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-disposition': `inline; filename="Hisaab.pdf"; filename*=UTF-8''${encodeURIComponent(r.name)}` } });
+      return pdf(w, req);
     }
     if (at === 'POST /api/session') {
       const b = await body(req);
@@ -52,6 +55,7 @@ export function createApi({ service, accessCode = '', production = false, limite
     if (path.startsWith('/api/dashboard')) {
       const w = await service.whoIs(bearerOf(req), 'dashboard');
       if (!w) throw fail(401, 'This link has expired. Type "dashboard" in the chat to get a new one.');
+      if (at === 'GET /api/dashboard/report') return pdf(w, req);
       if (at === 'GET /api/dashboard') return json(await service.dashboard(w));
       if (at === 'POST /api/dashboard') { const b = await body(req); return json(await service.edit(w, b.op, b.data || {})); }
     }

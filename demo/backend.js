@@ -2,6 +2,7 @@
 // Used only for the private claude.ai page, in place of public/backend.js.
 import * as E from './engine.js';
 import { mountDashboard } from './dashboard.js';
+import { reportData } from './report.js';
 export const demo = true;
 const now = () => new Date(), cap = n => (window.claude?.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null)), KEY = 'hisaab-practice-v1';
 const err = (status, m) => Object.assign(new Error(m), { status });
@@ -75,7 +76,7 @@ export async function api(method, path, body = {}) {
 export async function openFile(f) {
   try {
     const save = await cap('downloads'); if (!save) return 'PDF download is not available in this view.';
-    const [{ makePdf, fonts }, { reportData }] = await Promise.all([import('./pdf.js'), import('./report.js')]), bytes = await makePdf(reportData(state, f.q, now()), fonts);
+    const { makePdf, fonts } = await import('./pdf.js'), bytes = await makePdf(reportData(state, f.q, now()), fonts);
     await save.save({ filename: f.name.replace(/[^\w.-]+/g, '-'), data: new Blob([bytes], { type: 'application/pdf' }) }); return null;
   } catch (e) { return /declin|denied|cancel/i.test(`${e.code} ${e.message}`) ? null : 'The PDF could not be saved. Please try again.'; }
 }
@@ -83,7 +84,7 @@ export function openLink(token) {
   if (!E.linkValid(state, token, now())) return 'That link has expired. Type "dashboard" to get a new one.';
   const box = document.createElement('div'); box.className = 'linkview'; box.innerHTML = '<header class="linkbar"><b>Private dashboard</b><button>Back to chat</button></header><main></main>'; document.body.append(box);
   const close = () => box.remove(), expired = () => !state || !E.linkValid(state, token, now()); box.querySelector('button').onclick = close; box.querySelector('button').focus();
-  mountDashboard(box.querySelector('main'), async (op, data) => { if (expired()) { close(); throw err(401, 'This link has expired.'); } return api('POST', '/api/dashboard', { op, data }); })(books());
+  mountDashboard(box.querySelector('main'), async (op, data) => { if (expired()) { close(); throw err(401, 'This link has expired.'); } return api('POST', '/api/dashboard', { op, data }); }, async q => { if (expired()) { close(); throw err(401, 'This link has expired.'); } return openFile({ name: reportData(state, q, now()).file, q }); })(books());
   if (!matchMedia('(prefers-reduced-motion:reduce)').matches) box.animate([{ transform: 'translateX(40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
   return '';
 }

@@ -16,14 +16,14 @@ function strip(box, state, f) {
 }
 const headline = (f, current) => (!f.mine.length ? 'No monthly budgets yet' : f.left < 0 ? 'Over budget by' : current ? 'Left to spend this month' : 'Left at the end of the month');
 
-// change(op, data) saves on the server and resolves {result, budgets, entries, transfers}.
-export function mountDashboard(box, change) {
+// change(op, data) saves on the server and resolves {result, budgets, entries, transfers}. pdf(query) saves a report as a file, or resolves a problem to show.
+export function mountDashboard(box, change, pdf) {
   let state = { budgets: [], entries: [], transfers: [] }, month = E.monthKey(now()), text = '', cat = '', picked = '', shown = 40;
   box.innerHTML = `<div class="dh"><div class="top"><h1>Dashboard</h1><button data-go="-1" aria-label="Previous month">‹</button><span class="mo" aria-live="polite"></span><button data-go="1" aria-label="Next month">›</button></div>
-    <p class="sub" data-h></p><div class="sum"></div><div class="strip"></div><div class="figs"><span class="sub">Total budget<b data-f="total" style="color:#fff"></b></span><span class="sub">Spent<b data-f="spent" style="color:#fff"></b></span><span class="sub">Entries<b data-n style="color:#fff"></b></span></div></div>
+    <p class="sub" data-h></p><div class="sum"></div><div class="strip"></div><div class="figs"><span class="sub">Total budget<b data-f="total" style="color:#fff"></b></span><span class="sub">Spent<b data-f="spent" style="color:#fff"></b></span><span class="sub">Entries<b data-n style="color:#fff"></b></span></div><button class="getpdf" data-pdf="month"></button></div>
     <div class="db"><div class="sec"><h2>Budgets</h2><button data-tr>Transfer budget</button><button class="primary" data-nb>New budget</button></div><div class="bw"></div><p class="empty" data-eb>Create your first budget to see what is left.</p>
     <div class="sec"><h2>Spending by day</h2><span class="sub" data-day></span></div><div class="days"></div><div class="axis"><span></span><span></span><span></span></div>
-    <div class="sec"><h2>All entries</h2></div><div class="flt"><input id="q" type="search" placeholder="Search entries" aria-label="Search entries"><select id="fc" aria-label="Filter by budget"></select></div><div id="list"></div><p class="empty" data-ee>No entries match.</p><button data-more hidden>Show more</button></div>`;
+    <div class="sec"><h2>All entries</h2><button data-pdf="list" hidden></button></div><div class="flt"><input id="q" type="search" placeholder="Search entries" aria-label="Search entries"><select id="fc" aria-label="Filter by budget"></select></div><div id="list"></div><p class="empty" data-ee>No entries match.</p><button data-more hidden>Show more</button></div>`;
   const q = s => box.querySelector(s), cats = () => [...new Set([...state.budgets.map(b => b.name), ...E.CATEGORIES, ...state.entries.map(e => e.cat)])];
   const opts = (l, s) => l.map(c => `<option ${c === s ? 'selected' : ''}>${esc(c)}</option>`).join('');
   const money = v => `<label>Amount in rupees<input id="f-amt" name="amount" type="number" inputmode="decimal" min="0" step="0.01" required value="${v ?? ''}"></label>`;
@@ -45,10 +45,16 @@ export function mountDashboard(box, change) {
     [1, Math.ceil(last / 2), last].forEach((d, i) => (box.querySelectorAll('.axis span')[i].textContent = day(`${month}-${String(d).padStart(2, '0')}`)));
     q('#fc').innerHTML = '<option value="">All budgets</option>' + opts(cats(), cat); list();
   }
+  const label = b => { const some = [cat, picked && day(picked)].filter(Boolean).join(', '), all = b.dataset.pdf === 'month'; b.textContent = all ? `Download ${E.monthName(month)} PDF` : `Download PDF: ${some}`; return some; };
+  async function getPdf(b) {
+    const all = b.dataset.pdf === 'month', last = new Date(+month.slice(0, 4), +month.slice(5), 0).getDate(), one = !all && picked; b.disabled = true; b.textContent = 'Making the PDF';
+    try { const bad = await pdf({ from: one || month + '-01', to: one || `${month}-${last}`, ...(!all && cat && { name: cat }) }); if (bad) toast(bad); } catch (e) { toast(e.message); } b.disabled = false; if (b.isConnected) draw();
+  }
   function list() {
     const l = newest(state.entries.filter(e => e.day.startsWith(picked || month) && (!cat || e.cat === cat) && (!text || `${e.item} ${e.cat} ${e.amount} ${E.PAY[e.pay]?.[0] || ''}`.toLowerCase().includes(text.toLowerCase()))));
     keyed(q('#list'), l.slice(0, shown), e => { const n = el('<div class="er"><small></small><span><span data-i></span><small></small></span><b></b><button class="link-btn">Edit</button></div>'); n.querySelector('button').onclick = () => entryForm(state.entries.find(x => x.id === e.id)); return n; },
       (n, e) => { const s = n.querySelectorAll('small'); s[0].textContent = day(e.day); s[1].textContent = e.cat + (e.pay ? `, ${E.PAY[e.pay][0]}` : '') + (e.source === 'bill' ? ', from a bill' : e.source === 'voice' ? ', by voice' : ''); n.querySelector('[data-i]').textContent = e.item; n.querySelector('b').textContent = E.rupees(e.amount); n.querySelector('button').setAttribute('aria-label', `Edit ${e.item}`); });
+    const top = q('[data-pdf=month]'), sub = q('[data-pdf=list]'); if (!top.disabled || !/^Making/.test(top.textContent)) { label(top); top.disabled = !state.entries.some(e => e.day.startsWith(month)); } if (!/^Making/.test(sub.textContent) || !sub.disabled) sub.hidden = !label(sub) || !state.entries.some(e => e.day.startsWith(picked || month) && (!cat || e.cat === cat));
     q('[data-ee]').hidden = !!l.length; q('[data-more]').hidden = l.length <= shown;
   }
   const budgetForm = b => form(b ? 'Edit budget' : 'New budget', `<label>Name<input id="f-name" name="name" maxlength="24" required value="${esc(b?.name)}"></label>${money(b?.amount)}${b ? '' : '<label class="chk"><input id="f-goal" type="checkbox" name="goal">This is a savings goal</label>'}`, b ? 'Save changes' : 'Create budget', async f => {
@@ -66,7 +72,7 @@ export function mountDashboard(box, change) {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.go) { const d = E.fromKey(month); month = E.monthKey(new Date(d.getFullYear(), d.getMonth() + +b.dataset.go, 1)); shown = 40; q('.bw')._keys = q('#list')._keys = undefined; q('.bw').replaceChildren(); q('#list').replaceChildren(); draw(true); move(q('.db'), [{ opacity: .2, transform: `translateX(${b.dataset.go * 18}px)` }, { opacity: 1, transform: 'none' }], 320); }
     if (b.dataset.k) { picked = picked === b.dataset.k ? '' : b.dataset.k; draw(); }
-    if ('nb' in b.dataset) budgetForm(); if ('tr' in b.dataset) transferForm(); if ('more' in b.dataset) { shown += 40; list(); }
+    if (b.dataset.pdf) getPdf(b); if ('nb' in b.dataset) budgetForm(); if ('tr' in b.dataset) transferForm(); if ('more' in b.dataset) { shown += 40; list(); }
   });
   q('#q').oninput = e => { text = e.target.value; list(); }; q('#fc').onchange = e => { cat = e.target.value; list(); };
   return s => { state = s; draw(); };
