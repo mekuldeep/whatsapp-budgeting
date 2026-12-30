@@ -47,7 +47,7 @@ test('not mine, undo, and repeats keep both books right', () => {
 test('strangers cannot reach an account, and an open question survives', () => {
   const { a, b, say } = connected(); for (const type of ['share', 'note', 'claim', 'settled', 'refuse', 'left', 'accepted']) assert.deepEqual(E.receive(b, { id: 'z' + type, type, account: 'C', name: 'X', amount: 5, total: 5, note: 'hi', code: 'nope' }, now), []); assert.equal(b.entries.length, 0);
   say(b, 'create a Gym budget'); say(a, 'dinner 200 upi'); say(a, 'send 50% to bhai'); say(a, 'yes'); say(b, '900'); assert.equal(E.findBudget(b, 'Gym').amount, 900);
-  say(b, 'mute rahul'); const n = say(a, 'family'); assert.match(n[0].text, /Brother: owes you ₹100/); say(a, 'remove bhai'); say(a, 'yes'); assert.equal(a.family.length, 0); assert.equal(b.family.length, 0); assert.equal(b.entries.length, 1);
+  say(b, 'mute rahul'); const n = say(a, 'family'); assert.match(n[0].text, /\*Brother\* \(98564 76548\)\nConnected, owes you ₹100/); assert.match(say(a, 'remove bhai')[0].text, /^Do you want to remove \*Brother\*\?\nBrother still owes you ₹100. That record will be deleted\.$/); say(a, 'yes'); assert.equal(a.family.length, 0); assert.equal(b.family.length, 0); assert.equal(b.entries.length, 1);
 });
 test('ordinary messages are still ordinary', () => {
   const { a, say } = connected(); for (const m of ['sent 1000 to bhai', 'paid 500 to rahul', 'add 120 to coffee', 'gave 100 to mom', 'gift for brother 700', 'family dinner 900']) { const n = a.entries.length; say(a, m); assert.equal(a.entries.length, n + 1, m); say(a, 'no thanks'); }
@@ -70,4 +70,9 @@ test('splitting with buttons only', () => {
   r = press(a, 'Split with family', r[0]); assert.match(r[0].text, /Lunch: ₹800\*\nHow much is Brother's part/); r = press(a, 'Half', r[0]); assert.match(r[0].text, /Send this to Brother/); press(a, 'Yes, send', r[0]); assert.equal(b.entries[0].amount, 400); assert.match(last('B').text, /shared an expense with you: lunch/);
   r = say(a, 'split'); assert.match(r[0].text, /Which expense do you want to split/); r = press(a, 'Dinner', r[0]); r = say(a, '30%'); say(a, 'yes'); assert.equal(b.entries[1].amount, 300); r = say(a, 'i want to split'); r = press(a, '+ New expense', r[0]); r = say(a, 'taxi 600'); r = press(a, 'Full amount', r[0]); press(a, 'Yes, send', r[0]); assert.equal(b.entries[2].amount, 600);
   const s = E.newState('n', now); assert.match(E.handleText(s, 'split', now).replies.at(-1).text, /family first/); for (const m of ['split ac 30000', 'share market 5000']) { E.handleText(s, m, now); assert.match(s.entries.at(-1).item, /ac|market/); }
+});
+
+test('asking who is connected shows the member list', () => {
+  const { a, say } = connected(); for (const m of ['tell me all connected family member', 'all members', 'family', 'show my family members', 'who is connected', 'how can i check all connected members', 'mere family members dikhao', 'kaun kaun juda hai', 'परिवार दिखाओ']) assert.match(say(a, m)[0].text, /\*Brother\* \(98564 76548\)\n(Connected|Juda hua|जुड़े हुए)/, m);
+  const n = a.entries.length; say(a, 'family dinner 900'); assert.equal(a.entries.length, n + 1); a.pending = null; const r = say(a, 'remove bhai'); assert.deepEqual(r[0].buttons.map(b => b.title), ['Yes, remove', 'No, keep']); say(a, 'no'); assert.equal(a.family.length, 1);
 });

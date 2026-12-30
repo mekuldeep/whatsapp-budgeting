@@ -29,6 +29,7 @@ function whoIs(text) { // "my brother Rahul 98564 76548" -> { rel: 'Brother', na
   const phone = phoneIn(text), rest = words(digits(text).replace(PHONE, ' ')).filter(w => !DROP_NAME.test(w) && !/^\d+$/.test(w)), rel = rest.map(relation).find(Boolean) || null, own = rest.filter(w => !relation(w)).slice(0, 3).join(' ');
   return { phone, rel, name: clean(cap(own), 24) || rel };
 }
+const LISTING = /^(family|parivar|parivaar|members?|परिवार|सदस्य|connected|added|juda|jude|जुड़े|tell|show|give|view|check|see|list|names?|details?|status|me|my|mera|mere|meri|मेरा|मेरे|मेरी|i|have|has|we|us|you|can|could|please|pls|how|many|much|what|which|who|whom|is|are|am|do|does|the|a|of|in|with|to|from|all|any|every|people|persons?|contacts?|now|currently|hai|hain|hua|hue|kaun|kon|kitne|kaise|sab|saare|sabhi|dikhao|dikha|batao|bata|dekho|do|ki|ke|ka|mein|कौन|कितने|सभी|सब|दिखाओ|बताओ|है|हैं|में|के|की|का)$/;
 const SHARE = /(^| )(share|split|divide|assign|send|bhejo|bhej|baanto|baant|baato|शेयर|बाँटो|बांटो|भेजो)( |$)/;
 const DROP_ITEM = /^(share|split|divide|assign|send|bhejo|bhej|baanto|baant|baato|do|karo|kar|please|pls|the|my|our|mera|meri|mere|this|that|it|last|expense|entry|of|for|from|out|with|to|and|then|also|in|on|by|percent|per|cent|pratishat|half|aadha|equal|equally|barabar|full|poora|pura|all|whole|rs|inr|rupees|rupaye|amount|money|paise|paisa|part|ko|ke|ka|ki|se|saath|sath|a|an|me|mein|us|between|among|family|member|got|ok|okay|yes|hey|hi|now|just|i|we|want|wanna|need|can|could|you|let|lets|s|him|her|his|them|their|yeh|शेयर|बाँटो|बांटो|भेजो|को|के|का|की|से|साथ|प्रतिशत|आधा|बराबर|करो|यह|ये|रुपये|में)$/;
 function splitNote(text) { // a note can follow "message:", "note:", "saying", or sit in quotes
@@ -75,7 +76,7 @@ const owes = (f, L) => (f.bal > 0 ? pick(L, `owes you ${rupees(f.bal)}`, `ko aap
 const addHint = L => pick(L, 'Type their name and WhatsApp number, such as "brother 98564 76548".', 'Unka naam aur WhatsApp number likhiye, jaise "bhai 98564 76548".', 'उनका नाम और WhatsApp नंबर लिखें, जैसे "भाई 98564 76548"।');
 function view(s, L) {
   if (!s.family.length) { s.pending = { type: 'fam_add', ask: 'who' }; return say(pick(L, 'You have no family members yet.', 'Abhi koi family member nahi hai.', 'अभी कोई परिवार सदस्य नहीं है।') + '\n' + addHint(L), { buttons: [later(L)] }); }
-  return say(`*${pick(L, 'Your family', 'Aapki family', 'आपका परिवार')}*\n` + s.family.map(f => `${f.name}: ${f.status === 'active' ? owes(f, L) : pick(L, 'invited, not accepted yet', 'invite bheja hai, abhi accept nahi kiya', 'न्योता भेजा है, अभी स्वीकार नहीं')}`).join('\n'), { buttons: [btn('famadd', pick(L, 'Add family member', 'Member jodo', 'सदस्य जोड़ें'))] });
+  return say(`*${pick(L, 'Your family members', 'Aapke family members', 'आपके परिवार के सदस्य')} (${s.family.length})*\n\n` + s.family.map(f => `*${f.name}*${f.phone ? ` (${showPhone(f.phone)})` : ''}\n${f.status === 'active' ? `${pick(L, 'Connected', 'Juda hua', 'जुड़े हुए')}, ${f.bal > 0 ? pick(L, `owes you ${rupees(f.bal)}`, `aapko ${rupees(f.bal)} dene hain`, `आपको ${rupees(f.bal)} देने हैं`) : f.bal < 0 ? pick(L, `you owe ${rupees(-f.bal)}`, `aap par ${rupees(-f.bal)} baaki`, `आप पर ${rupees(-f.bal)} बाकी`) : owes(f, L)}` : pick(L, 'Invited, not accepted yet', 'Invite bheja hai, abhi accept nahi kiya', 'न्योता भेजा है, अभी स्वीकार नहीं')}`).join('\n\n') + '\n\n' + pick(L, `To remove someone, type "remove ${s.family[0].name}".`, `Hatane ke liye likhiye "${s.family[0].name} ko hatao".`, `हटाने के लिए लिखें "${s.family[0].name} को हटाओ"।`), { buttons: [btn('famadd', pick(L, 'Add family member', 'Member jodo', 'सदस्य जोड़ें'))] });
 }
 function addStep(s, L) { // asks only for what is missing, then confirms
   const p = s.pending;
@@ -152,7 +153,7 @@ function settle(s, f, x, L) {
   f.bal = r2(f.bal - x); post(s, { account: f.account }, 'settled', { amount: x });
   return say(pick(L, `Noted. ${f.name} paid you back *${rupees(x)}*.\n${f.name}: ${owes(f, L)}.`, `Likh liya. ${f.name} ne *${rupees(x)}* lauta diye.\n${f.name}: ${owes(f, L)}.`, `लिख लिया। ${f.name} ने *${rupees(x)}* लौटा दिए।\n${f.name}: ${owes(f, L)}।`));
 }
-function leave(s, f, L) { s.family = s.family.filter(x => x !== f); if (f.account) post(s, { account: f.account }, 'left', {}); return say(pick(L, `${f.name} is removed from your family. Saved expenses stay.`, `${f.name} ko family se hata diya. Purane kharche rahenge.`, `${f.name} को परिवार से हटा दिया। पुराने खर्च रहेंगे।`)); }
+function leave(s, f, L) { s.family = s.family.filter(x => x !== f); if (f.account) post(s, { account: f.account }, 'left', {}); return say(pick(L, `${f.name} is removed. Your saved expenses are still there.`, `${f.name} ko family se hata diya. Purane kharche rahenge.`, `${f.name} को परिवार से हटा दिया। पुराने खर्च रहेंगे।`)); }
 const gone = L => say(pick(L, 'That choice is no longer active.', 'Ye option ab active nahi hai.', 'यह विकल्प अब सक्रिय नहीं है।'));
 
 /* ---------- typed messages: returns a reply, or null when the message is not about family ---------- */
@@ -188,8 +189,12 @@ export function familyText(s, text, now, L) {
   }
   const phone = phoneIn(text), who = people(s, text), f = who[0];
   if (ADD.test(t) && w.length <= 14 && (phone || GROUP.test(t) || (w.some(relation) && !/\d/.test(t)))) { const x = whoIs(text); s.pending = { type: 'fam_add', phone: x.phone, name: x.name, rel: x.rel }; return one(addStep(s, L)); }
-  if (/^(my |show |show my |meri |mera )?(family|family members?|parivar|parivaar|परिवार|मेरा परिवार)( members?| dikhao| list| दिखाओ)?$/.test(t)) return one(view(s, L));
-  if (f && /(^| )(remove|delete|hatao|hata)( |$)/.test(t) && w.length <= 7) { s.pending = { type: 'fam_remove', with: f.id }; return one(say(pick(L, `Remove *${f.name}* from your family?`, `*${f.name}* ko family se hatayein?`, `*${f.name}* को परिवार से हटाएँ?`) + (f.bal ? `\n${f.name}: ${owes(f, L)}.` : ''), { buttons: [btn('famrm', pick(L, 'Yes, remove', 'Haan, hatao', 'हाँ, हटाएँ')), later(L)] })); }
+  if (!/\d/.test(t) && (GROUP.test(t) || /(^| )(connected|added|juda|jude|जुड़े)( |$)/.test(t)) && w.length <= 12 && w.every(x => LISTING.test(x))) return one(view(s, L)); // "tell me all connected family member", "all members"
+  if (f && /(^| )(remove|delete|hatao|hata|हटाओ|हटा)( |$)/.test(t) && w.length <= 7) { // says in plain words what will happen
+    s.pending = { type: 'fam_remove', with: f.id }; const due = rupees(Math.abs(f.bal));
+    return one(say(pick(L, `Do you want to remove *${f.name}*?`, `Kya *${f.name}* ko hatana hai?`, `क्या *${f.name}* को हटाना है?`) + '\n' + (f.bal > 0 ? pick(L, `${f.name} still owes you ${due}. That record will be deleted.`, `${f.name} se abhi ${due} lene hain. Ye record mit jayega.`, `${f.name} से अभी ${due} लेने हैं। यह रिकॉर्ड मिट जाएगा।`) : f.bal < 0 ? pick(L, `You still owe ${f.name} ${due}. That record will be deleted.`, `Aapko ${f.name} ko abhi ${due} dene hain. Ye record mit jayega.`, `आपको ${f.name} को अभी ${due} देने हैं। यह रिकॉर्ड मिट जाएगा।`) : pick(L, 'You can add them again later.', 'Baad me dobara jod sakte hain.', 'बाद में दोबारा जोड़ सकते हैं।')),
+      { buttons: [btn('famrm', pick(L, 'Yes, remove', 'Haan, hatao', 'हाँ, हटाएँ')), btn('cancel', pick(L, 'No, keep', 'Nahi, rehne do', 'नहीं, रहने दें'))] }));
+  }
   if (f && /^(un)?mute /.test(t)) { f.mute = !/^un/.test(t); return one(say(f.mute ? pick(L, `Messages from ${f.name} are off. Shared expenses still arrive.`, `${f.name} ke message band. Shared kharche aate rahenge.`, `${f.name} के संदेश बंद। साझा खर्च आते रहेंगे।`) : pick(L, `Messages from ${f.name} are on.`, `${f.name} ke message chalu.`, `${f.name} के संदेश चालू।`))); }
   const am = digits(text).replace(/,/g, '').match(/\d+(?:\.\d+)?/), amount = am && !phone ? r2(+am[0]) : null;
   if (f?.status === 'active' && w.length <= 9) {
