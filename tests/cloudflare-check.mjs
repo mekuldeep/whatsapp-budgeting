@@ -9,7 +9,7 @@ let log = ''; p.stdout.on('data', d => (log += d)); p.stderr.on('data', d => (lo
 const call = async (method, path, body, headers = {}) => { const r = await fetch(url + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }); return { status: r.status, set: r.headers.get('set-cookie'), headers: r.headers, ...(await r.json().catch(() => ({}))) }; };
 let n = 0; const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);
 const text = r => { assert.equal(r.status, 200, JSON.stringify(r)); return r.replies.map(x => x.text).join('\n'); };
-const user = async (phone = '9000000000') => { const r = await call('POST', '/api/session', { phone, code }); assert.equal(r.status, 200, JSON.stringify(r)); assert.match(r.set, /HttpOnly; SameSite=Strict.*Secure/); return { cookie: r.set.split(';')[0] }; };
+let numbers = 0; const user = async (phone = String(8000000000 + numbers++), pin = '7391') => { const r = await call('POST', '/api/session', { phone, code, pin }); assert.equal(r.status, 200, JSON.stringify(r)); assert.match(r.set, /HttpOnly; SameSite=Strict.*Secure/); return { cookie: r.set.split(';')[0] }; };
 try {
   for (let i = 0; ; i++) { try { if ((await fetch(url + '/api/health')).ok) break; } catch { /* starting */ } if (i > 120) throw new Error('The simulator did not start.\n' + log); await new Promise(r => setTimeout(r, 500)); }
   for (const f of ['/', '/dashboard', '/app.js', '/engine.js', '/family.js', '/report.js', '/styles.css']) { const r = await fetch(url + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-security-policy') || '', /default-src 'none'/, f); }
@@ -26,6 +26,9 @@ try {
   const e = await call('POST', '/api/dashboard', { op: 'saveEntry', data: { id: d.entries[0].id, item: 'Latte', amount: 20.5, cat: 'Coffee', day: today } }, h); assert.equal(e.result, 'ok'); assert.match(text(await send(a, 'coffee budget')), /₹858.50/);
   assert.equal((await call('GET', '/api/dashboard', null, { authorization: 'Bearer ' + t.slice(0, -1) + (t.endsWith('A') ? 'B' : 'A') })).status, 401); assert.equal((await call('GET', '/api/dashboard', null, { authorization: 'Bearer ' + 'a'.repeat(64) + '_x' })).status, 401);
   assert.equal((await call('GET', '/api/me', null, { cookie: 'hisaab=' + t })).signedIn, false); assert.ok(!JSON.stringify((await call('GET', '/api/me', null, a)).history).includes(t));
+  // the same number and PIN open the same account; a wrong PIN does not
+  const c1 = await user('9111111111'); await send(c1, 'coffee 70 upi'); const c2 = await user('9111111111'); assert.match(text(await send(c2, 'summary this month')), /₹70/); assert.equal((await call('GET', '/api/me', null, c2)).pin, true); assert.equal((await call('POST', '/api/session', { phone: '9111111111', code })).next, 'pin'); assert.equal((await call('POST', '/api/session', { phone: '9111111111', code, pin: '5005' })).status, 403);
+  assert.equal((await call('POST', '/api/pin', { pin: '8642' }, c2)).status, 200);
   // a PDF report, with Hindi, made inside the simulator
   await send(a, 'दूध 45 upi'); const pdf = (await send(a, 'send my report')).replies.at(-1).file, file = async h => { const z = await fetch(url + '/api/report?' + new URLSearchParams(Object.entries(pdf.q).filter(v => v[1])), { headers: h }); return { status: z.status, type: z.headers.get('content-type'), start: Buffer.from(await z.arrayBuffer()).subarray(0, 5).toString() }; };
   assert.deepEqual(await file(a), { status: 200, type: 'application/pdf', start: '%PDF-' }); assert.equal((await file({})).status, 401);

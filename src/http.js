@@ -50,7 +50,8 @@ export function createApi({ service, accessCode = '', production = false, limite
         if (l && !l.allowed) throw fail(429, 'Too many tries. Please wait 10 minutes.');
         if (!timingSafeEqual(sha(String(b.code || '')), sha(accessCode))) { l?.wrong(); throw fail(403, 'That access code is not right.'); }
       }
-      return json({ ok: true }, { 'set-cookie': cookie(await service.startWeb(b.phone), 30 * 86400) });
+      const r = await service.signIn({ phone: b.phone, pin: b.pin }); // without a PIN this only says what to ask next
+      return r.token ? json({ ok: true }, { 'set-cookie': cookie(r.token, 30 * 86400) }) : json(r);
     }
     if (path.startsWith('/api/dashboard')) {
       const w = await service.whoIs(bearerOf(req), 'dashboard');
@@ -59,10 +60,11 @@ export function createApi({ service, accessCode = '', production = false, limite
       if (at === 'GET /api/dashboard') return json(await service.dashboard(w));
       if (at === 'POST /api/dashboard') { const b = await body(req); return json(await service.edit(w, b.op, b.data || {})); }
     }
-    if (['POST /api/message', 'DELETE /api/me', 'DELETE /api/session'].includes(at)) {
+    if (['POST /api/message', 'POST /api/pin', 'DELETE /api/me', 'DELETE /api/session'].includes(at)) {
       const b = await body(req), w = await service.whoIs(sessionOf(req), 'session'); // asking for JSON also blocks forms on other sites
       if (!w) throw fail(401, 'Please start again.');
       if (at === 'POST /api/message') return json({ replies: await service.message(w.userId, b) });
+      if (at === 'POST /api/pin') { await service.setPin(w.userId, b.pin); return json({ ok: true }); }
       if (at === 'DELETE /api/me') await service.erase(w.userId); else await service.signOut(sessionOf(req));
       return json({ ok: true }, { 'set-cookie': cookie('', 0) });
     }

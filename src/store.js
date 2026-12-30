@@ -1,6 +1,7 @@
 // All reading and saving in Postgres: turns rows into the engine's state and saves back only what changed.
 // src/cloudflare/store.js does the same jobs on Cloudflare.
 import { newState } from './core/engine.js';
+import { makePin, tryPin } from './pin.js';
 
 const byId = l => new Map(l.map(x => [x.id, x]));
 export async function loadState(q, userId, lock) {
@@ -73,12 +74,21 @@ export function pgStore(db) {
     finish: (userId, id, replies) => db.query('update messages set replies = $3::jsonb where user_id = $1 and client_id = $2', [userId, id, JSON.stringify(replies)]),
     note: (userId, id, replies) => db.query("insert into messages (user_id, client_id, body, replies) values ($1,$2,'{\"type\":\"note\"}'::jsonb,$3::jsonb) on conflict do nothing", [userId, id, JSON.stringify(replies)]),
     notes: (userId, after) => db.query("select seq::int as seq, replies, created_at as at from messages where user_id = $1 and seq > $2 and body->>'type' = 'note' order by seq limit 50", [userId, after]),
-    // How accounts reach each other. A web number is not verified, so the newest account that gave it is used.
+    // Which account a number opens, and its PIN.
+    numbers: {
+      check: (phone, pin) => db.tx(async q => {
+        const [r] = await q('select account, pin from logins where phone = $1 for update', [phone]); if (!r) { const [u] = await q('select 1 as n from users where phone = $1 limit 1', [phone]); return { state: 'new', used: !!u }; }
+        if (pin === null) return { state: 'pin' }; const out = tryPin(r.pin, pin, Date.now()); await q('update logins set pin = $2::jsonb where phone = $1', [phone, JSON.stringify(r.pin)]); return { ...out, account: out.state === 'ok' ? r.account : undefined };
+      }),
+      claim: async (phone, account, pin, how) => (await db.query(`insert into logins (phone, account, pin) values ($1,$2,$3::jsonb) on conflict (phone) do ${how === 'mine' ? 'update set pin = excluded.pin where logins.account = excluded.account' : 'nothing'} returning phone`, [phone, account, JSON.stringify(makePin(pin))])).length > 0,
+      owns: async (phone, account) => (await db.query('select 1 as n from logins where phone = $1 and account = $2', [phone, account])).length > 0,
+    },
+    // How accounts reach each other: the account that has the PIN, or the newest one for numbers without a PIN.
     net: {
-      find: async phone => (await db.query('select id from users where phone = $1 order by created_at desc limit 1', [phone]))[0]?.id || null,
+      find: async phone => (await db.query('select u.id from users u left join logins l on l.account = u.id where u.phone = $1 order by l.account is null, u.created_at desc limit 1', [phone]))[0]?.id || null,
       hold: (phone, ev) => db.query('insert into waiting (phone, id, body) values ($1,$2,$3::jsonb) on conflict do nothing', [phone, ev.id, JSON.stringify(ev)]),
       join: async phone => (await db.query('delete from waiting where phone = $1 returning body', [phone])).map(r => r.body),
-      leave: async () => {}, address: userId => userId, send: null, // on Postgres the service delivers to the other account itself
+      leave: (phone, account) => db.query('delete from logins where phone = $1 and account = $2', [phone, account]), address: userId => userId, send: null, // on Postgres the service delivers to the other account itself
     },
     drop: (userId, id) => db.query('delete from messages where user_id = $1 and client_id = $2', [userId, id]),
     async me(userId) {

@@ -1,3 +1,4 @@
+import { makePin, tryPin } from '../src/pin.js';
 import { fonts } from '../src/report/fonts.js';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,18 +18,19 @@ before(async () => {
 });
 after(async () => { server.close(); server.closeAllConnections(); await db.close(); });
 const call = async (method, path, body, headers = {}) => { const r = await fetch(url + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }); return { status: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0], raw: r.headers.get('set-cookie'), ...(await r.json().catch(() => ({}))) }; };
-const user = async (phone = '90000 00000') => { const r = await call('POST', '/api/session', { phone, code: 'team-code-1' }); assert.equal(r.status, 200); return { cookie: r.cookie }; };
+let numbers = 0; const PIN = '7391', login = (phone, pin) => call('POST', '/api/session', { phone, code: 'team-code-1', ...(pin && { pin }) });
+const user = async (phone = String(8000000000 + numbers++), pin = PIN) => { const r = await login(phone, pin); assert.equal(r.status, 200, JSON.stringify(r)); return { cookie: r.cookie }; };
 const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);
 const text = r => r.replies.map(x => x.text).join('\n');
 
 test('access code and test number are required', async () => {
   assert.equal((await call('POST', '/api/session', { phone: '9000000000', code: 'x' })).status, 403); assert.equal((await call('POST', '/api/session', { phone: '12', code: 'team-code-1' })).status, 400);
-  assert.equal((await call('GET', '/api/me')).signedIn, false); assert.equal((await send({}, 'coffee 10')).status, 401); assert.match((await call('POST', '/api/session', { phone: '9000000000', code: 'team-code-1' })).raw, /HttpOnly; SameSite=Strict/);
+  assert.equal((await call('GET', '/api/me')).signedIn, false); assert.equal((await send({}, 'coffee 10')).status, 401); assert.match((await login('9000000000', PIN)).raw, /HttpOnly; SameSite=Strict/);
 });
 test('messages, budgets and undo are saved between requests', async () => {
   const u = await user(); assert.match(text(await send(u, 'Create a Coffee budget of 1000')), /Welcome[\s\S]*Budget created/); assert.match(text(await send(u, 'coffee 120.50')), /₹879.50 left/);
   await send(u, 'create a new fund called Food'); assert.match(text(await send(u, '5000')), /Food\*, ₹5,000/); assert.match(text(await send(u, 'undo')), /undid the budget/); assert.match(text(await send(u, 'undo')), /undid the last entry/);
-  const me = await call('GET', '/api/me', null, u); assert.equal(me.history.length, 6); assert.equal(me.phone, '9000000000');
+  const me = await call('GET', '/api/me', null, u); assert.equal(me.history.length, 6); assert.match(me.phone, /^80/);
 });
 test('two people with the same number never share data', async () => { const a = await user(), b = await user(); await send(a, 'coffee 999'); assert.match(text(await send(b, 'summary this month')), /No spending/); });
 test('the same delivery is handled once; quick messages are all kept', async () => {
@@ -90,4 +92,22 @@ test('a PDF report opens only for the person it belongs to', async () => {
   const mine = await get(a, f.q); assert.equal(mine.status, 200); assert.equal(mine.type, 'application/pdf'); assert.equal(mine.bytes.subarray(0, 5).toString(), '%PDF-'); assert.equal((await get(null, f.q)).status, 401); assert.equal((await get(a, { from: 'x', to: 'y' })).status, 400);
   const link = (await send(a, 'dashboard')).replies.at(-1).link.token, dash = h => fetch(url + '/api/dashboard/report?' + new URLSearchParams({ from: f.q.from, to: f.q.to }), { headers: h }); const d = await dash({ authorization: 'Bearer ' + link }); assert.equal(d.status, 200); assert.match(d.headers.get('content-disposition'), /Hisaab-/); assert.equal((await dash({ cookie: a.cookie })).status, 401);
   const other = await get(b, f.q); assert.equal(other.status, 200); assert.ok(other.bytes.length < mine.bytes.length); // b sees only an empty report of their own
+});
+
+test('one number opens one account, and only with its PIN', async () => {
+  const p = '9111111111'; assert.equal((await login(p)).next, 'new'); assert.equal((await login(p, '12')).status, 400); assert.equal((await login(p, '1111')).status, 400);
+  const a = await user(p, '7391'); await send(a, 'create a Food budget of 5000'); await send(a, 'lunch 200 upi'); assert.equal((await login(p)).next, 'pin');
+  const b = await user(p, '7391'); assert.match(text(await send(b, 'food budget')), /₹4,800 left/); assert.notEqual(a.cookie, b.cookie); assert.equal((await call('GET', '/api/me', null, b)).pin, true); assert.ok((await call('GET', '/api/me', null, b)).history.length >= 3);
+  assert.equal((await call('POST', '/api/pin', { pin: '8642' }, b)).status, 200); assert.equal((await login(p, '7391')).status, 403); assert.equal((await login(p, '8642')).status, 200); assert.equal((await call('POST', '/api/pin', { pin: '8642' })).status, 401);
+});
+test('guessing a PIN is stopped', async () => {
+  const p = '9222222222'; await user(p, '7391'); const tries = []; for (let i = 0; i < 6; i++) tries.push((await login(p, '500' + i)).status); assert.deepEqual(tries, [403, 403, 403, 403, 429, 429]); assert.equal((await login(p, '7391')).status, 429); // even the right PIN waits
+  const rec = makePin('7391'), t = 1e12; for (let i = 0; i < 5; i++) tryPin(rec, '0000', t); assert.equal(tryPin(rec, '7391', t + 14 * 60e3).state, 'locked'); for (let i = 0; i < 5; i++) tryPin(rec, '0000', t + 16 * 60e3); assert.equal(tryPin(rec, '7391', t + 60 * 60e3).state, 'locked'); assert.equal(tryPin(rec, '7391', t + 80 * 60e3).state, 'ok');
+});
+test('an account from before PINs keeps its data when it sets one, and family still reaches it', async () => {
+  const p = '9333333333', a = await user(p); await send(a, 'coffee 70 upi'); await db.query('delete from logins where phone = $1', [p]); assert.equal((await call('GET', '/api/me', null, a)).pin, false); const seen = await login(p); assert.equal(seen.next, 'new'); assert.equal(seen.used, true);
+  assert.equal((await call('POST', '/api/pin', { pin: '8642' }, a)).status, 200); const again = await user(p, '8642'); assert.match(text(await send(again, 'summary this month')), /₹70/);
+  const press = (h, r, title) => send(h, { type: 'action', action: r.replies.flatMap(z => z.buttons || []).find(z => z.title === title).id }), notes = async h => (await call('GET', '/api/updates?after=0', null, h)).notes;
+  const me = await user('9444444444'); await send(me, 'add my brother ' + p); await press(me, await send(me, 'Rahul'), 'Send invite'); await press(again, (await notes(again))[0], 'Accept'); const third = await user(p, '8642'); await send(me, 'rent 10000 upi'); await press(me, await send(me, 'split 10000 rent with brother'), 'Yes, send'); assert.match((await notes(third)).at(-1).replies[0].text, /shared an expense with you: rent/);
+  assert.equal((await call('DELETE', '/api/me', {}, a)).status, 200); assert.equal((await login(p)).next, 'new');
 });

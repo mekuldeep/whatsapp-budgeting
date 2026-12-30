@@ -1,6 +1,7 @@
 // Everything the product does, with no knowledge of HTTP or of where data is kept (that is the store). The web API uses it now; a WhatsApp webhook can call the same functions.
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import * as E from './core/engine.js';
+import { goodPin, createSignIn } from './pin.js';
 import { reportData, cleanReport } from './core/report.js';
 import { IMAGE_TYPES, AUDIO_TYPES } from './ai/gemini.js';
 
@@ -10,7 +11,7 @@ const SESSION_DAYS = 30, PER_MINUTE = 30;
 
 // prefix: put before every secret this service gives out (Cloudflare uses it to find the account). shift: milliseconds to add so that the
 // engine sees Indian time where the server's own clock cannot be set to it.
-export function createService({ store, ai, aiDailyLimit = 50, clock = () => new Date(), prefix = '', shift = 0, net = store.net, fonts }) {
+export function createService({ store, ai, aiDailyLimit = 50, clock = () => new Date(), prefix = '', shift = 0, net = store.net, numbers = store.numbers, fonts }) {
   const posting = new Map(); // how many family messages each account still has to send, so most messages need no extra read
   const indian = () => new Date(clock().getTime() + shift);
   const newToken = (kind, expires, secret = randomBytes(24).toString('base64url')) => ({ value: prefix + secret, row: { hash: hash(prefix + secret), kind, expires } });
@@ -19,14 +20,17 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     const r = await store.findToken(hash(value), kind);
     return r && r.expires > clock() ? r : null;
   }
-  // Every session gets a new account. Typing someone's number never opens their data.
-  async function startWeb(phone) {
-    const clean = String(phone || '').replace(/\D/g, '');
-    if (clean.length !== 10) throw fail(400, 'Enter a 10-digit test number.');
-    const t = newToken('session', new Date(clock().getTime() + SESSION_DAYS * 864e5));
-    const id = randomUUID(); await store.createUser(id, clean, t.row, clock());
-    if (net) for (const ev of await net.join(clean, net.address(id))) await receive(id, ev); // invites that were waiting for this number
-    return t.value;
+  // A session for an account whose number and PIN were already checked (see pin.js). The account is made the first time.
+  async function open(userId, phone) {
+    const t = newToken('session', new Date(clock().getTime() + SESSION_DAYS * 864e5)); if (await store.change(userId, () => ({ out: null, tokens: [t.row] }))) return t.value;
+    await store.createUser(userId === 'me' ? randomUUID() : userId, phone, t.row, clock()); await invited(userId, phone); return t.value;
+  }
+  async function invited(userId, phone) { if (net) for (const ev of await net.join(phone, net.address(userId))) await receive(userId, ev); } // invites that were waiting for this number
+  // For someone who is already signed in: a first PIN, or a new one.
+  async function setPin(userId, pin) {
+    const phone = (await store.load(userId))?.user.phone; if (!phone) throw fail(401, 'Please start again.');
+    if (!await numbers.claim(phone, net.address(userId), goodPin(String(pin ?? '')), 'mine')) throw fail(409, 'Another account with this number already has a PIN.');
+    await invited(userId, phone);
   }
   // Loads the account, lets fn change it, saves the changes.
   async function change(userId, fn) {
@@ -118,7 +122,7 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
   }
   async function me(userId) {
     const m = await store.me(userId);
-    return m && { phone: m.phone, voice: !!ai?.voice, bills: !!ai?.bill, history: m.history };
+    return m && { phone: m.phone, pin: await numbers.owns(m.phone, net.address(userId)), voice: !!ai?.voice, bills: !!ai?.bill, history: m.history };
   }
   const books = s => ({ budgets: s.budgets, entries: s.entries, transfers: s.transfers });
   const dashboard = async w => ({ ...books(await store.load(w.userId)), expires: w.expires.toISOString() });
@@ -139,5 +143,6 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     const d = reportData(s, q, indian()), { makePdf } = await import('./report/pdf.js'); return { name: d.file, bytes: await makePdf(d, await fonts()) };
   }
   const signOut = value => store.dropToken(hash(String(value)));
-  return { startWeb, whoIs, message, receive, flush, updates, posting, me, report, dashboard, edit, erase, signOut };
+  const signIn = createSignIn({ numbers, open, newId: randomUUID });
+  return { signIn, open, setPin, whoIs, message, receive, flush, updates, posting, me, report, dashboard, edit, erase, signOut };
 }

@@ -15,7 +15,8 @@ async def main():
             await g.goto('http://localhost:8137/'); await g.wait_for_selector('#join:not([hidden])')
             await g.wait_for_timeout(3800); await g.screenshot(path='/tmp/u1.png')
             await g.fill('#f-num', '9000000000'); await g.fill('#f-code', 'wrong'); await g.click('#join .primary'); await g.wait_for_selector('.err:has-text("not right")')
-            await g.fill('#f-code', 'team-code-1'); await g.click('#join .primary'); await g.wait_for_selector('.starters')
+            await g.fill('#f-code', 'team-code-1'); await g.click('#join .primary'); await g.wait_for_selector('#pin2Box:not([hidden])'); await g.screenshot(path='/tmp/pin1.png')
+            await g.fill('#f-pin', '7391'); await g.fill('#f-pin2', '7392'); await g.click('#join .primary'); await g.wait_for_selector('.err:has-text("not the same")'); await g.fill('#f-pin2', '7391'); await g.click('#join .primary'); await g.wait_for_selector('.starters')
             async def say(t, want):
                 await g.fill('#text', t); await g.press('#text', 'Enter'); await g.wait_for_selector(f'#thread .bot:has-text("{want}")')
             await say('Create a Food budget of 5000', 'Budget created'); await say('<img src=x onerror=alert(1)> 20', 'Noted')
@@ -47,6 +48,9 @@ async def main():
             await d.set_viewport_size({'width': 390, 'height': 780}); await d.wait_for_timeout(900); await d.screenshot(path='/tmp/u4.png'); assert await d.evaluate('document.documentElement.scrollWidth <= innerWidth')
             await d.fill('#q', 'samosa'); await d.wait_for_selector('#list .er:has-text("UPI")'); await d.click('#list .er button'); await d.select_option('#f-pay', 'cash'); await d.screenshot(path='/tmp/y3.png'); await d.click('dialog .primary'); await d.wait_for_selector('#list .er:has-text("Cash")')
             await d.reload(); await d.wait_for_selector('.bw .br')
+            await g.fill('#text', 'change pin'); await g.press('#text', 'Enter'); await g.wait_for_selector('#f-new'); await g.wait_for_timeout(400); await g.screenshot(path='/tmp/pin3.png'); await g.fill('#f-new', '8642'); await g.fill('#f-new2', '8642'); await g.click('dialog .primary'); await g.wait_for_selector('#toast:has-text("PIN saved")')
+            o = await b.new_context(viewport={'width': 390, 'height': 780}); y = await o.new_page(); await y.goto('http://localhost:8137/'); await y.fill('#f-num', '9000000000'); await y.fill('#f-code', 'team-code-1'); await y.click('#join .primary'); await y.wait_for_selector('#pinLabel:has-text("90000 00000")')
+            await y.fill('#f-pin', '7391'); await y.click('#join .primary'); await y.wait_for_selector('.err:has-text("4 tries left")'); await y.screenshot(path='/tmp/pin2.png'); await y.fill('#f-pin', '8642'); await y.click('#join .primary'); await y.wait_for_selector('#thread .bot:has-text("private dashboard link")'); await o.close()
             x = await c.new_page(); await x.goto('http://localhost:8137/dashboard#not-a-real-link'); await x.wait_for_selector('h1:has-text("expired")')
             await say('transfer budget', 'which budget'); await g.click('#thread .opts:last-child button'); await g.wait_for_timeout(500); await g.screenshot(path='/tmp/w3.png'); await g.click('.sheet [data-id]'); await g.wait_for_selector('#thread .bot:has-text("to where")')
             await say('shoes 400', 'Create one?'); await g.click('#thread .opts:last-child button:has-text("No, choose")'); await g.wait_for_selector('#thread .opts:last-child button:has-text("Choose budget")'); assert await g.locator('#thread .opts:has-text("No, choose")').last.locator('button:not([disabled])').count() == 0

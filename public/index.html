@@ -27,10 +27,17 @@
     <svg class="logo"><use href="#i-logo"/></svg>
     <h1>Keep your hisaab by chatting</h1>
     <p>Send what you spend, the way you would message a friend. Hisaab keeps the budget.</p>
-    <label>Test number<input id="f-num" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="90000 00000" aria-describedby="numHint" required><small id="numHint">Any 10 digits. No message is sent to it.</small></label>
-    <label id="codeBox" hidden>Team access code<input id="f-code" type="password" autocomplete="off" maxlength="100"></label>
+    <div id="step1">
+      <label>Mobile number<input id="f-num" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="90000 00000" aria-describedby="numHint" required><small id="numHint">10 digits. No message is sent to it.</small></label>
+      <label id="codeBox" hidden>Team access code<input id="f-code" type="password" autocomplete="off" maxlength="100"></label>
+    </div>
+    <div id="step2" hidden>
+      <p id="pinNote" hidden></p>
+      <label><span id="pinLabel"></span><input id="f-pin" class="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" aria-describedby="pinHint"><small id="pinHint"></small></label>
+      <label id="pin2Box" hidden>Type the PIN again<input id="f-pin2" class="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4"></label>
+    </div>
     <p class="err" role="alert"></p>
-    <button class="primary" id="join-go">Start chatting</button><button type="button" id="useSample" hidden>Use the sample account</button>
+    <button class="primary" id="join-go">Continue</button><button type="button" id="join-back" hidden>Use another number</button><button type="button" id="useSample" hidden>Use the sample account</button>
   </form>
 </section>
 
