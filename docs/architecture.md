@@ -66,7 +66,7 @@ Each message loads all of a user's entries. That is fine for thousands of entrie
 
 ## Signing in on the web
 
-- `src/signin.js`: name, mobile number and email are required. A one-time code goes to the email (`src/email.js`, Resend).
+- `src/signin.js`: name, mobile number and email are required. A one-time code goes to the email (`src/email.js`: a Gmail account over SMTP if set, otherwise Resend).
 - The email is proved, so the email opens the account. The number is not proved: it only lets family members find the person, and one number belongs to one email.
 - A code works once, for 10 minutes and 5 tries. A new one can be asked for after 45 seconds, at most 5 times an hour. Only a salted hash is kept.
 - Accounts made before emails were asked keep working where they are signed in, and are asked there to add an email. A new sign-in never opens such an account.

@@ -8,6 +8,8 @@ export const config = {
   port: +process.env.PORT || 8123,
   databaseUrl: process.env.DATABASE_URL || '',
   dataDir: process.env.DATA_DIR || './data',
+  gmailUser: process.env.GMAIL_USER || '',
+  gmailPassword: process.env.GMAIL_APP_PASSWORD || '',
   resendKey: process.env.RESEND_API_KEY || '',
   mailFrom: process.env.MAIL_FROM || '',
   aiDailyLimit: +process.env.AI_DAILY_LIMIT || 50,
@@ -18,4 +20,4 @@ export const config = {
   geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
 };
 if (production && !config.databaseUrl) throw new Error('Set DATABASE_URL in production.');
-if (production && !(config.resendKey && config.mailFrom)) throw new Error('Set RESEND_API_KEY and MAIL_FROM in production, so that people can sign in.');
+if (production && !(config.gmailUser && config.gmailPassword) && !(config.resendKey && config.mailFrom)) throw new Error('Set GMAIL_USER and GMAIL_APP_PASSWORD, or RESEND_API_KEY and MAIL_FROM, in production, so that people can sign in.');

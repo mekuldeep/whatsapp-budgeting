@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import http from 'node:http';
-const mails = {}, post = http.createServer(async (q, r) => { let b = ''; for await (const c of q) b += c; const m = JSON.parse(b); mails[m.to[0]] = /\d{6}/.exec(m.subject)[0]; r.end('{}'); }).listen(8792, '127.0.0.1'); // stands in for Resend
+import { fakeGmail } from './fake-gmail.mjs';
+const mails = {}, post = fakeGmail({ user: 'app@gmail.com', password: 'abcdefghijklmnop', mails }).listen(8792, '127.0.0.1'); // stands in for Gmail
 const dir = await mkdtemp(tmpdir() + '/hisaab-'), port = 8791, url = `http://127.0.0.1:${port}`;
-const p = spawn('npx', ['wrangler', 'dev', '--local', '--port', port, '--persist-to', dir, '--var', 'ANTHROPIC_API_KEY:not-a-key', '--var', 'SARVAM_API_KEY:not-a-key', '--var', 'RESEND_API_KEY:test', '--var', 'MAIL_FROM:Hisaab <a@example.com>', '--var', 'RESEND_URL:http://127.0.0.1:8792/', '--show-interactive-dev-session=false'], { detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' } });
+const p = spawn('npx', ['wrangler', 'dev', '--local', '--port', port, '--persist-to', dir, '--var', 'ANTHROPIC_API_KEY:not-a-key', '--var', 'SARVAM_API_KEY:not-a-key', '--var', 'GMAIL_USER:app@gmail.com', '--var', 'GMAIL_APP_PASSWORD:abcd efgh ijkl mnop', '--var', 'SMTP_TEST_PORT:8792', '--show-interactive-dev-session=false'], { detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' } });
 let log = ''; p.stdout.on('data', d => (log += d)); p.stderr.on('data', d => (log += d));
 const call = async (method, path, body, headers = {}) => { const r = await fetch(url + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }); return { status: r.status, set: r.headers.get('set-cookie'), headers: r.headers, ...(await r.json().catch(() => ({}))) }; };
 let n = 0; const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);

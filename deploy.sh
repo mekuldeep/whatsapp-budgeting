@@ -40,8 +40,11 @@ add_key() { # name, what it is for
   if [ -z "$KEY" ]; then echo "Skipped."; return; fi
   printf '%s' "$KEY" | npx wrangler secret put "$1"
 }
-add_key RESEND_API_KEY "sending the sign-in code by email (needed)"
-add_key MAIL_FROM "the sender of that email, such as Hisaab <hisaab@example.com>" 
+echo "The sign-in code needs one of these pairs: GMAIL_USER and GMAIL_APP_PASSWORD, or RESEND_API_KEY and MAIL_FROM."
+add_key GMAIL_USER "the Gmail address that sends the sign-in code"
+add_key GMAIL_APP_PASSWORD "that account's 16-letter app password"
+add_key RESEND_API_KEY "sending the code through Resend instead"
+add_key MAIL_FROM "the sender when Resend is used, such as Hisaab <hisaab@example.com>"
 add_key ANTHROPIC_API_KEY "bills and unclear messages"
 add_key SARVAM_API_KEY "voice notes"
 add_key GEMINI_API_KEY "a free test of all three, used only where the keys above are missing"

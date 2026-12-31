@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { issue, verify } from '../src/signin.js';
-import { mailer } from '../src/email.js';
+import { gmail, mailer } from '../src/email.js';
+import { fakeGmail } from './fake-gmail.mjs';
+import net from 'node:net';
+import { Duplex } from 'node:stream';
 import { fonts } from '../src/report/fonts.js';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -136,4 +139,12 @@ test('times are saved correctly where the server clock is not Indian, also after
   const id = randomUUID(), s = createService({ store: pgStore(db), ai: { text: async () => { await new Promise(r => setTimeout(r, 30)); return { intent: 'expense', items: [{ item: 'petrol', amount: 300, cat: 'Transport' }] }; } }, shift: 5.5 * 3600e3 });
   await s.open(id, { phone: '9666666666', name: 'A', email: 'shift@example.com' }); await s.message(id, { id: 'shift-0001', type: 'text', text: 'coffee 20 upi' }); await s.message(id, { id: 'shift-0002', type: 'text', text: 'gaadi me tel dalwaya aaj' });
   const rows = await db.query('select item, at from entries where user_id = $1', [id]); assert.equal(rows.length, 2, JSON.stringify(rows)); for (const r of rows) assert.ok(Math.abs(new Date(r.at) - Date.now()) < 60e3, r.item + ' ' + r.at);
+});
+
+test('a Gmail account can send the code', async () => {
+  const mails = {}, seen = [], srv = fakeGmail({ user: 'app@gmail.com', password: 'abcdefghijklmnop', mails, seen }); await new Promise(ok => srv.listen(0, '127.0.0.1', ok)); let open = 0;
+  const connect = async () => { const s = net.connect(srv.address().port, '127.0.0.1'); s.on('error', () => {}); await new Promise(ok => s.once('connect', ok)); open++; return { ...Duplex.toWeb(s), close: () => { open--; s.destroy(); } }; };
+  const g = gmail({ user: ' app@gmail.com ', password: 'abcd efgh ijkl mnop', connect }); await g('ravi@example.com', '012345'); assert.equal(mails['ravi@example.com'], '012345');
+  const parts = seen[0].split(/base64\r\n\r\n/).slice(1).map(x => Buffer.from(x.split('--hisaab')[0], 'base64').toString()); assert.match(parts[0], /code is 012345/); assert.match(parts[1], /<p[^>]*>012345<\/p>/); assert.match(seen[0], /^From: Hisaab <app@gmail.com>\r\nTo: <ravi@example.com>\r\n/); assert.ok(seen[0].split('\r\n').every(l => l.length < 200));
+  await assert.rejects(g('bounce@example.com', '1'), e => e.address === true); await assert.rejects(gmail({ user: 'app@gmail.com', password: 'wrong', connect })('a@example.com', '1'), e => /app password: 535.*\(email\)/.test(e.message) && !e.address && !/me@example/.test(e.message)); assert.equal(open, 0); assert.equal(gmail({ user: 'a@gmail.com', password: '' }), undefined); srv.close();
 });

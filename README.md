@@ -61,7 +61,8 @@ Any host that runs Node.js works, with any Postgres database. Set these on the h
 | --- | --- |
 | `NODE_ENV` | `production` |
 | `DATABASE_URL` | Your Postgres address |
-| `RESEND_API_KEY`, `MAIL_FROM` | Send the sign-in code by email with Resend. `MAIL_FROM` is the sender, on a domain verified there. Without them, `npm start` shows the code in the terminal |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Send the sign-in code from a Gmail account. Use an app password (Google Account > Security > 2-Step Verification > App passwords), never the account's own password. Good for testing, about 500 emails a day |
+| `RESEND_API_KEY`, `MAIL_FROM` | Send it with Resend instead, when no Gmail account is set. `MAIL_FROM` is the sender, on a domain verified there. Without them, `npm start` shows the code in the terminal |
 | `ANTHROPIC_API_KEY`, `SARVAM_API_KEY` | Your AI keys |
 
 Run `npm run migrate` once to create the tables, then `npm start`. The host must serve the site over HTTPS, which sign-in and the microphone need.
