@@ -114,7 +114,7 @@ function setPay(state, e, pay, L) {
   const group = together(state, e), open = group.filter(x => !x.pay), all = open.length && !e.pay ? open : group, top = state.undo.at(-1), fresh = top && all.every(x => top.back.some(([c, was, id]) => c === 'entries' && was === null && id === x.id));
   if (fresh) for (const x of all) x.pay = pay; else commit(state, 'edit', all.map(x => ['entries', { ...x, pay }, x.id])); // part of adding it, so one Undo removes it all
   const total = r2(all.reduce((a, x) => a + x.amount, 0));
-  return say(pick(L, `Paid by *${payName(pay, L)}*`, `*${payName(pay, L)}* se payment`, `*${payName(pay, L)}* से भुगतान`) + `\n${all.length === 1 ? `${same(e.item, e.cat) ? e.cat : e.item} · ` : ''}${rupees(total)}`, { buttons: all.length === 1 ? entryButtons(L, e) : entryButtons(L).slice(0, 1) });
+  return say(pick(L, `Paid by *${payName(pay, L)}*`, `*${payName(pay, L)}* se payment`, `*${payName(pay, L)}* से भुगतान`) + `\n${all.length === 1 ? `${same(e.item, e.cat) ? e.cat : e.item} · ` : ''}${rupees(total)}`, { buttons: all.length === 1 ? (e.member && state.members.some(m => m.id === e.member) ? entryButtons(L, e).map(b => (b.id.startsWith('recat') ? btn('mem:' + e.member, pick(L, 'See spending', 'Kharcha dekho', 'खर्च देखें')) : b)) : entryButtons(L, e)) : entryButtons(L).slice(0, 1) });
 }
 
 /* ---------- words ---------- */
@@ -499,8 +499,10 @@ export function addEntries(state, items, now, L, source) {
   const fresh = kin.find(k => k.isNew), who = kin.map(k => (k.isNew ? pick(L, `*${k.m.name}* is added to your family.`, `*${k.m.name}* family me jud gaye.`, `*${k.m.name}* परिवार में जुड़ गए।`) + ' ' : '') + M.totalLine(state, k.m, L));
   if (kin.length && (fresh || made.every(e => e.cat === 'Other'))) { // the person is the point here, so there is no question about budgets
     const text = [pick(L, 'Noted.', 'Likh liya.', 'लिख लिया।'), ...lines, ...tail, '', ...who].join('\n');
+    const open = made.find(e => !e.pay);
+    if (fresh && open) { const q = withPay(state, open, L, say(text)); q.list.splice(-1, 0, row('memno~' + fresh.m.id, pick(L, 'Not a member', 'Member nahi hai', 'सदस्य नहीं है'), pick(L, `${fresh.m.name} is not in my family`, `${fresh.m.name} meri family me nahi`, `${fresh.m.name} मेरे परिवार में नहीं`))); return q; }
     if (fresh) return say(text, { buttons: [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें')), btn('memno~' + fresh.m.id, pick(L, 'Not a member', 'Member nahi hai', 'सदस्य नहीं है')), btn('mem:' + fresh.m.id, pick(L, 'See spending', 'Kharcha dekho', 'खर्च देखें'))] });
-    return withPay(state, made.find(e => !e.pay), L, say(text, { buttons: made.length > 1 ? entryButtons(L).slice(0, 1) : entryButtons(L, made[0]) }));
+    return withPay(state, open, L, say(text, { buttons: made.length > 1 ? entryButtons(L).slice(0, 1) : entryButtons(L, made[0]) }));
   }
   const o = made.length === 1 && none ? offer(state, made[0], L) : null;
   const done = say([pick(L, 'Noted.', 'Likh liya.', 'लिख लिया।'), ...lines, ...tail, who.length ? '\n' + who.join('\n') : '', o ? '\n' + o.ask : none].filter(Boolean).join('\n'), o ? { buttons: o.buttons } : {
@@ -991,6 +993,7 @@ export const handleAction = (state, id, now = new Date()) => stamp(state, onActi
 function onAction(state, full, now) {
   const cut = full.lastIndexOf('~'), id = cut < 0 ? full : full.slice(0, cut), ref = cut < 0 ? null : full.slice(cut + 1);
   const L = state.lang, p = state.pending, [k, v] = id.split(':'), one = r => ({ replies: [r] });
+  if (k === 'memno') { const open = state.entries.find(e => e.member === ref && !e.pay)?.id, r = M.memberAction(state, k, v, ref, now, L).replies[0]; return one(withPay(state, state.entries.find(e => e.id === open), L, r)); } // the payment question is still open
   if (k.startsWith('mem')) return M.memberAction(state, k, v, ref, now, L);
   if (k.startsWith('fam')) return F.familyAction(state, k, v, ref, now, L);
   const stale = () => one(say(pick(L, 'That choice is no longer active. Please start again.', 'Ye option ab active nahi hai. Dobara shuru kijiye.', 'यह विकल्प अब सक्रिय नहीं है। दोबारा शुरू करें।')));
