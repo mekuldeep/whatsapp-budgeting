@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { readFile } from 'node:fs/promises';
 import { createApi, HEADERS } from './http.js';
 
-const FILES = { '/': ['public/index.html', 'text/html'], '/dashboard': ['public/dashboard.html', 'text/html'], '/styles.css': ['public/styles.css', 'text/css'], '/engine.js': ['src/core/engine.js', 'text/javascript'], '/family.js': ['src/core/family.js', 'text/javascript'], '/report.js': ['src/core/report.js', 'text/javascript'] };
+const FILES = { '/': ['public/index.html', 'text/html'], '/dashboard': ['public/dashboard.html', 'text/html'], '/styles.css': ['public/styles.css', 'text/css'], '/engine.js': ['src/core/engine.js', 'text/javascript'], '/family.js': ['src/core/family.js', 'text/javascript'], '/report.js': ['src/core/report.js', 'text/javascript'], '/members.js': ['src/core/members.js', 'text/javascript'] };
 for (const f of ['app', 'backend', 'dashboard', 'link', 'ui']) FILES[`/${f}.js`] = [`public/${f}.js`, 'text/javascript'];
 
 export function createHandler({ service, production = false, perAddress = 30 }) {

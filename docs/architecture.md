@@ -15,6 +15,7 @@ A message goes through the same steps wherever it comes from. The web chat uses 
 | `src/core/engine.js` | Language rules, budget maths and replies; no network or database |
 | `src/core/report.js` | Understands report requests and collects the numbers |
 | `src/report/pdf.js` | Draws the PDF with pdf-lib and fontkit; the Mukta font covers English and Hindi |
+| `src/core/members.js` | Family members: only a name, no account. Finds who an expense was for and shows what was spent on them |
 | `src/core/family.js` | Splitting with people found by email, requests, invite links, money owed; no network or database |
 | `src/service.js` | Accounts, messages, dashboard changes and limits |
 | `src/http.js` | Web API, shared by Node and Cloudflare |

@@ -23,6 +23,7 @@ create table if not exists entries (
   primary key (user_id, id)
 );
 alter table entries add column if not exists pay text; -- upi, credit, debit, card, bank or cash; empty when not known
+alter table entries add column if not exists member text; -- the family member it was spent on: an id from users.meta.members
 create index if not exists entries_day on entries (user_id, day);
 create table if not exists transfers (
   user_id uuid not null references users on delete cascade,

@@ -174,5 +174,9 @@ test('an invite link brings a split to a new account, even with another email', 
   const v = await user('9700000002', { name: 'Priya', email: 'priya.new@example.com' }); assert.equal((await notes(v)).length, 0); assert.equal((await call('POST', '/api/invite', { code }, v)).status, 200); const [n] = await notes(v); assert.match(n.replies[0].text, /wants to split a bill with you: dinner/);
   assert.match(text(await press(v, n, 'Accept')), /now connected/); assert.match((await notes(me)).at(-1).replies[0].text, /\*Priya\* accepted[\s\S]*₹400/); assert.match((await notes(v)).at(-1).replies[0].text, /shared an expense with you: dinner/); assert.match(text(await send(v, 'summary this month')), /₹400/); assert.match(text(await send(me, 'summary this month')), /₹400/);
   await send(me, 'split taxi 200 with priya.new@example.com'); await send(me, 'yes'); assert.match((await notes(v)).at(-1).replies[0].text, /taxi/); // the email they joined with is known now
-  const w = await user('9700000003', { name: 'Old', email: 'priya.old@example.com' }), [late] = await notes(w); await press(w, late, 'Accept'); assert.doesNotMatch(text(await send(w, 'show my family')), /Rahul/); assert.equal((await db.query("select count(*)::int as n from users where jsonb_array_length(coalesce(meta->'outbox', '[]')) > 0"))[0].n, 0);
+  const w = await user('9700000003', { name: 'Old', email: 'priya.old@example.com' }), [late] = await notes(w); await press(w, late, 'Accept'); assert.doesNotMatch(text(await send(w, 'connected')), /Rahul/); assert.equal((await db.query("select count(*)::int as n from users where jsonb_array_length(coalesce(meta->'outbox', '[]')) > 0"))[0].n, 0);
+});
+
+test('a family member and what was spent on them are kept', async () => {
+  const u = await user('9700000009'); assert.match(text(await send(u, "i paid 10k vihaan's school fees")), /\*Vihaan\* is added to your family/); assert.match(text(await send(u, 'vihaan')), /Total spent: \*₹10,000\*[\s\S]*school fees/); assert.match(text(await send(u, 'show my family')), /\*Vihaan\*: ₹10,000 in total/); assert.match(text(await send(u, 'show all my expenses')), /school fees \(for Vihaan\)/);
 });

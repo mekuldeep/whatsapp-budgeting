@@ -12,7 +12,7 @@ const post = (s, to, type, data) => s.outbox.push({ id: id(), to, type, name: s.
 /* ---------- people ---------- */
 const RELATIONS = [['Brother', 'brother|bro|bhai|bhaiya|bhaiyya|भाई|भैया'], ['Sister', 'sister|sis|behen|behan|bahan|didi|बहन|दीदी'], ['Wife', 'wife|patni|biwi|पत्नी'], ['Husband', 'husband|hubby|pati|पति'], ['Mother', 'mother|mom|mum|mummy|mumma|maa|ammi|माँ|मां|मम्मी'], ['Father', 'father|dad|daddy|papa|pitaji|abbu|पापा|पिताजी'], ['Son', 'son|beta|बेटा|बेटे'], ['Daughter', 'daughter|beti|बेटी'], ['Friend', 'friend|dost|दोस्त'], ['Partner', 'partner']];
 const words = t => String(t).toLowerCase().replace(/[’']s\b/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
-const relation = w => RELATIONS.find(([, r]) => new RegExp(`^(?:${r})$`).test(w))?.[0];
+export const relation = w => RELATIONS.find(([, r]) => new RegExp(`^(?:${r})$`).test(w))?.[0];
 const digits = t => String(t).replace(/[०-९]/g, d => '०१२३४५६७८९'.indexOf(d));
 const PHONE = /(?:\+?91[\s-]?|\b0)?([6-9]\d{4})[\s-]?(\d{5})(?!\d)/;
 export const phoneIn = t => { const m = digits(t).match(PHONE); return m ? m[1] + m[2] : null; };
