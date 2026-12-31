@@ -15,6 +15,7 @@
   "durable_objects": { "bindings": [{ "name": "ACCOUNTS", "class_name": "Account" }, { "name": "PHONES", "class_name": "Phone" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Account"] }, { "tag": "v2", "new_sqlite_classes": ["Phone"] }],
   "ratelimits": [{ "name": "TRIES", "namespace_id": "7301", "simple": { "limit": 20, "period": 60 } }],
+  "keep_vars": true, // a deploy keeps settings added in the Cloudflare dashboard, such as MAIL_FROM
   "vars": { "AI_DAILY_LIMIT": "50" },
   "observability": { "enabled": true }
   // Secrets are never written here. Set each once with: npx wrangler secret put NAME
