@@ -15,8 +15,8 @@
   "durable_objects": { "bindings": [{ "name": "ACCOUNTS", "class_name": "Account" }, { "name": "PHONES", "class_name": "Phone" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Account"] }, { "tag": "v2", "new_sqlite_classes": ["Phone"] }],
   "ratelimits": [{ "name": "TRIES", "namespace_id": "7301", "simple": { "limit": 20, "period": 60 } }],
-  "keep_vars": true, // a deploy keeps settings added in the Cloudflare dashboard, such as MAIL_FROM
-  "vars": { "AI_DAILY_LIMIT": "50" },
+  "keep_vars": true, // a deploy keeps settings added in the Cloudflare dashboard, such as GMAIL_USER
+  "vars": { "AI_DAILY_LIMIT": "50", "MAIL_FROM": "onboarding@resend.dev" }, // Resend's test sender: it only reaches the owner of the Resend account
   "observability": { "enabled": true }
   // Secrets are never written here. Set each once with: npx wrangler secret put NAME
   // GMAIL_USER and GMAIL_APP_PASSWORD, or RESEND_API_KEY and MAIL_FROM (one pair is needed to send the sign-in code), ANTHROPIC_API_KEY (bills, unclear messages), SARVAM_API_KEY (voice)
