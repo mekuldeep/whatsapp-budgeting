@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node src/start.js",
-    "dev": "node --watch src/start.js",
+    "dev": "node scripts/dev.mjs",
     "migrate": "node src/migrate.js",
     "test": "node --test",
     "test:ui": "python3 tests/ui.test.py && python3 tests/family.ui.test.py",
