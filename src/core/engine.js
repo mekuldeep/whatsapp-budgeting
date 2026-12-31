@@ -8,7 +8,7 @@ import * as M from './members.js';
 import * as R from './report.js';
 const extra = (s, e, L) => M.forWhom(s, e, L) + F.splitWith(s, e, L); // who it was for and who shared it
 // What the dashboard shows. split is only for reading: it is worked out here and never saved.
-export const books = s => ({ budgets: s.budgets, entries: s.entries.map(e => { const split = extra(s, e); return split ? { ...e, split } : e; }), transfers: s.transfers });
+export const books = s => ({ budgets: s.budgets, entries: s.entries.map(e => { const split = extra(s, e); return split ? { ...e, split } : e; }), transfers: s.transfers, members: (s.members || []).map(m => ({ id: m.id, name: m.name })) });
 export const found = (state, mail, account, now = new Date()) => stamp(state, { replies: F.found(state, mail, account, now) }).replies;
 export const receive = (state, ev, now = new Date()) => stamp(state, { replies: F.receive(state, ev, now) }).replies;
 export const CATEGORIES = ['Food', 'Coffee', 'Groceries', 'Travel', 'Fuel', 'Bills', 'Shopping', 'Health', 'Fun', 'Other'];
@@ -697,7 +697,7 @@ export function deleteBudget(state, id) {
 export function saveEntry(state, e) {
   const old = state.entries.find(x => x.id === e.id), amount = r2(+e.amount);
   if (!old || !(amount > 0) || amount > 1e8 || !/^\d{4}-\d\d-\d\d$/.test(e.day || old.day)) return 'invalid';
-  commit(state, 'edit', [['entries', { ...old, item: String(e.item || old.item).slice(0, 80), amount, cat: e.cat || old.cat, day: e.day || old.day, ...(e.pay !== undefined && { pay: PAY[e.pay] ? e.pay : null }) }, old.id]]);
+  commit(state, 'edit', [['entries', { ...old, item: String(e.item || old.item).slice(0, 80), amount, cat: e.cat || old.cat, day: e.day || old.day, ...(e.pay !== undefined && { pay: PAY[e.pay] ? e.pay : null }), ...(e.member !== undefined && { member: state.members?.some(m => m.id === e.member) ? e.member : null }) }, old.id]]);
   return 'ok';
 }
 export const deleteEntry = (state, id) => commit(state, 'delete', [['entries', null, id]]);
@@ -719,7 +719,7 @@ export function applyEdit(s, op, a, now) {
   const has = (k, id) => s[k].some(x => x.id === id); let r = 'ok';
   if (op === 'saveBudget') r = saveBudget(s, { id: a.id, name: a.name, amount: a.amount, goal: a.goal === true }, now);
   else if (op === 'deleteBudget') has('budgets', a.id) ? deleteBudget(s, a.id) : (r = 'invalid');
-  else if (op === 'saveEntry') r = a.day > dayKey(now) ? 'invalid' : saveEntry(s, { id: a.id, item: a.item, amount: a.amount, cat: String(a.cat || '').slice(0, 24), day: a.day, ...(a.pay !== undefined && { pay: String(a.pay) }) });
+  else if (op === 'saveEntry') r = a.day > dayKey(now) ? 'invalid' : saveEntry(s, { id: a.id, item: a.item, amount: a.amount, cat: String(a.cat || '').slice(0, 24), day: a.day, ...(a.pay !== undefined && { pay: String(a.pay) }), ...(a.member !== undefined && { member: String(a.member) }) });
   else if (op === 'deleteEntry') has('entries', a.id) ? deleteEntry(s, a.id) : (r = 'invalid');
   else if (op === 'transfer') r = /^\d{4}-(0[1-9]|1[0-2])$/.test(a.month) && a.month <= monthKey(now) && findBudget(s, a.to) ? doTransfer(s, { from: a.from, to: a.to, amount: +a.amount, month: a.month }, now) : 'invalid';
   else if (op === 'undo') undoLast(s);

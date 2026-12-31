@@ -32,20 +32,22 @@ function period(q) {
 }
 export function cleanReport(x) { // what a browser asked for
   const d = v => (/^\d{4}-\d\d-\d\d$/.test(v || '') ? v : null); if (!d(x.from) || !d(x.to) || x.from > x.to) return null;
-  return { from: x.from, to: x.to, pay: Object.hasOwn(PAY, x.pay || '') ? x.pay : null, name: x.name ? String(x.name).slice(0, 60) : null };
+  return { from: x.from, to: x.to, pay: x.pay === 'none' || Object.hasOwn(PAY, x.pay || '') ? x.pay : null, name: x.name ? String(x.name).slice(0, 60) : null, member: /^(none|m[0-9a-f]{10})$/.test(x.member || '') ? x.member : null };
 }
 const MAX_ROWS = 1000;
 export function reportData(state, q, now) {
+  const person = q.member && state.members?.find(m => m.id === q.member), unset = q.pay === 'none', some = !!q.member || unset, isFor = e => state.members?.some(m => m.id === e.member);
+  if (some) { state = { ...state, entries: state.entries.filter(e => (!unset || !e.pay) && (!q.member || (q.member === 'none' ? !isFor(e) : e.member === q.member))) }; if (unset) q = { ...q, pay: null }; } // money left in budgets would be wrong for a part of the entries
   const t = totals(state, q.from, q.to, q.name, q.pay), inRange = state.entries.filter(e => e.day >= q.from && e.day <= q.to && (!q.name || same(e.cat, q.name)) && (!q.pay || (q.pay === 'card' ? ['card', 'credit', 'debit'].includes(e.pay) : e.pay === q.pay)));
-  const list = inRange.sort((a, b) => (a.day > b.day ? 1 : a.day < b.day ? -1 : a.id.slice(1) - b.id.slice(1))), views = wholeMonth(q) && !q.pay ? monthViews(state, q.from.slice(0, 7)).filter(v => !q.name || same(v.name, q.name)) : [], plainOnes = views.filter(v => !v.goal);
-  const title = [q.name && cap(q.name), q.pay && PAY[q.pay][0]].filter(Boolean).join(', '), whole = !q.name && !q.pay;
+  const list = inRange.sort((a, b) => (a.day > b.day ? 1 : a.day < b.day ? -1 : a.id.slice(1) - b.id.slice(1))), views = wholeMonth(q) && !q.pay && !some ? monthViews(state, q.from.slice(0, 7)).filter(v => !q.name || same(v.name, q.name)) : [], plainOnes = views.filter(v => !v.goal);
+  const who = person ? person.name : q.member === 'none' ? 'No family member' : q.member ? 'Removed member' : null, how = unset ? 'No payment method' : q.pay && PAY[q.pay][0], title = [who, q.name && cap(q.name), how].filter(Boolean).join(', '), whole = !q.name && !q.pay && !some;
   return {
     period: period(q), title, made: day(dayKey(now), LONG), total: t.total, count: t.count, left: plainOnes.length ? plainOnes.reduce((s, v) => s + v.left, 0) : null,
     budgets: views.map(v => ({ name: v.name, goal: v.goal, spent: v.spent, total: v.goal ? v.target : v.total, left: v.left })),
     spending: t.by.filter(([c]) => !views.some(v => same(v.name, c))), pay: q.pay && q.pay !== 'card' ? [] : t.how.map(([k, v]) => [k ? PAY[k][0] : 'Not set', v]),
     family: whole ? (state.family || []).filter(f => f.status === 'active' && f.bal).map(f => ({ name: f.name, bal: f.bal })) : [],
     rows: list.slice(-MAX_ROWS).map(e => ({ day: day(e.day, { day: 'numeric', month: 'short' }), item: e.item.charAt(0).toUpperCase() + e.item.slice(1) + forWhom(state, e) + splitWith(state, e), cat: e.cat, pay: e.pay ? PAY[e.pay][0] : '', amount: e.amount })), skipped: Math.max(0, list.length - MAX_ROWS),
-    file: ['Hisaab', q.name, q.pay && PAY[q.pay][0], period(q).replace(/^All expenses$/, 'All')].filter(Boolean).join(' ').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '') + '.pdf',
+    file: ['Hisaab', who, q.name, how, period(q).replace(/^All expenses$/, 'All')].filter(Boolean).join(' ').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '') + '.pdf',
   };
 }
 export function reportReply(state, it, now, L) { // the caption already answers the question, so the file is often not even needed

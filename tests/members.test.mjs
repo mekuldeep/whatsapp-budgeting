@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../src/core/engine.js';
 import { toWhatsApp } from '../src/whatsapp/format.js';
-import { reportData } from '../src/core/report.js';
+import { reportData, cleanReport } from '../src/core/report.js';
 const now = new Date(2026, 11, 31, 12);
 const chat = () => { const s = Object.assign(E.newState('a', now), { user: { id: 'a', name: 'Kuldeep', email: 'k@example.com', welcomed: true } }), ok = r => { r.replies.forEach(x => toWhatsApp(x, { to: 'x', siteUrl: 'https://x', dashboardUrl: 'https://x' })); return r.replies; };
   return { s, say: m => ok(E.handleText(s, m, now)), press: (r, t) => { const b = [...(r.buttons || []), ...(r.list || [])].find(x => x.title === t); assert.ok(b, `no ${t} in ${JSON.stringify(r)}`); return ok(E.handleAction(s, b.id, now)); } }; };
@@ -29,3 +29,9 @@ test('adding, listing and removing by name, with no email', () => {
   [r] = say('remove sunita'); assert.match(r.text, /Do you want to remove \*Sunita\*/); press(r, 'Yes, remove'); assert.equal(s.members.length, 1); assert.equal(s.entries.length, 1); assert.doesNotMatch(say('show all my expenses')[0].text, /Sunita/);
 });
 test('undo takes back the expense and the member it made', () => { const { s, say } = chat(); say("vihaan's school fees 10000"); say('undo'); assert.equal(s.entries.length, 0); assert.equal(s.members.length, 0); say('add family member vihaan'); say("vihaan's school fees 10000"); say('undo'); assert.equal(s.members.length, 1); });
+
+test('the dashboard can move an expense to a member, and a PDF can be about one person or one way of paying', () => {
+  const { s, say } = chat(); say("vihaan's school fees 10000 upi"); say('petrol 500 cash'); say('milk 60'); s.pending = null; const id = s.members[0].id, q = x => cleanReport({ from: '2026-12-01', to: '2026-12-31', ...x }), at = x => reportData(s, q(x), now); assert.deepEqual(E.books(s).members, [{ id, name: 'Vihaan' }]);
+  assert.deepEqual([at({ member: id }).total, at({ member: id }).title, at({ member: id }).file], [10000, 'Vihaan', 'Hisaab-Vihaan-December-2026.pdf']); assert.equal(at({ member: 'none' }).total, 560); assert.deepEqual([at({ pay: 'none' }).total, at({ member: id, pay: 'cash' }).count, at({ member: id, pay: 'upi' }).title], [60, 0, 'Vihaan, UPI']); assert.equal(q({ member: '<x>' }).member, null); assert.equal(at({}).total, 10560);
+  const e = s.entries[1], save = member => E.applyEdit(s, 'saveEntry', { id: e.id, item: e.item, amount: 500, cat: e.cat, day: e.day, pay: 'cash', member }, now); assert.equal(save(id), 'ok'); assert.equal(at({ member: id }).total, 10500); save('m-made-up'); assert.equal(at({ member: id }).total, 10000);
+});

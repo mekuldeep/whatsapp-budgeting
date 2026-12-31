@@ -52,3 +52,16 @@ export function form(title, body, okText, onOk, onDelete) { // onOk and onDelete
   d.onclick = e => { if (e.target === d) d.close(); }; d.showModal();
   return f;
 }
+// A small box with the exact numbers, shown while the pointer is on a bar or the keyboard has reached it. fill(node) gives { value, label, more } or null, and high (0 to 1) when the bar fills only the lower part of its node.
+export function hints(box, selector, fill) {
+  const tip = el('<div class="tip" aria-hidden="true" hidden><b></b><span></span><div></div></div>'); box.append(tip); let on = null;
+  const hide = () => { on?.classList.remove('hot'); on = null; tip.hidden = true; };
+  const show = (n, x) => {
+    const t = fill(n); if (!t) return hide(); if (on !== n) { on?.classList.remove('hot'); on = n; n.classList.add('hot'); }
+    tip.children[0].textContent = t.value; tip.children[1].textContent = t.label; tip.children[2].replaceChildren(...(t.more || []).map(m => Object.assign(document.createElement('p'), { textContent: m }))); tip.hidden = false;
+    const r = n.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, top = r.top + r.height * (1 - (t.high ?? 1)) - h - 8; tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, (x ?? r.left + r.width / 2) - w / 2)) + 'px'; tip.style.top = (top < 8 ? r.bottom + 8 : top) + 'px';
+  };
+  box.addEventListener('pointermove', e => { const n = e.target.closest?.(selector); if (n && box.contains(n)) show(n, e.clientX); else if (on) hide(); });
+  box.addEventListener('pointerleave', hide); addEventListener('scroll', hide, { passive: true, capture: true }); box.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+  box.addEventListener('focusin', e => { const n = e.target.closest?.(selector); if (n?.matches(':focus-visible')) show(n); }); box.addEventListener('focusout', hide); return hide;
+}
