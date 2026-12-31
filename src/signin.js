@@ -1,5 +1,5 @@
-// Sign-in for the web chat: name, mobile number and email, then a one-time code sent to the email. The email is what is proved, so the email opens
-// the account. The number is only used so that family members can find the person. WhatsApp will not need any of this, because it verifies numbers itself.
+// Sign-in for the web chat. Creating an account asks for a name, email and mobile number. Signing in asks only for the email. Both then need a one-time
+// code sent to the email. The email is what is proved, so the email opens the account. The number is only used so that family members can find the person. WhatsApp will not need any of this, because it verifies numbers itself.
 import { randomInt, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { fail } from './service.js';
 
@@ -36,13 +36,17 @@ export function createSignIn({ codes, owners, send, open, newId }) {
   }
   const taken = async (phone, account) => { const o = await owners.get(phone); return !!o?.sure && o.account !== account; };
   return {
+    // With only an email this signs in. With a name or number too, it creates an account.
     async signIn(b) {
-      const who = details(b), typed = given(b), mail = 'email:' + who.email, had = (await owners.get(mail))?.account;
-      if (!had && await taken(who.phone)) throw fail(409, 'This number is already used with another email. Use that email, or another number.');
+      const create = b.name !== undefined || b.phone !== undefined, who = create ? details(b) : { email: cleanEmail(b.email) }, typed = given(b), mail = 'email:' + who.email, had = (await owners.get(mail))?.account;
+      if (create && had) throw fail(409, 'This email already has an account. Please sign in.');
+      if (!create && !had) throw fail(404, 'No account uses this email. Please create one.');
+      if (create && await taken(who.phone)) throw fail(409, 'This number is already used with another email. Sign in with that email, or use another number.');
       if (typed === null) return ask(who.email);
       await prove(who.email, typed);
-      const account = had || await owners.claim(mail, newId(), true); if (!had) await owners.claim(who.phone, account, true);
-      return { token: await open(account, who) };
+      const account = had || newId(), token = await open(account, who); if (!token) throw fail(404, 'No account uses this email. Please create one.');
+      if (create) { await owners.claim(mail, account, true); await owners.claim(who.phone, account, true); } // last, so that a failure before this leaves the email free to try again
+      return { token };
     },
     // For someone who is signed in to an account made before emails were asked.
     async addEmail(b, account, phone) {

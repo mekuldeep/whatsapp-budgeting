@@ -25,18 +25,18 @@
 <section id="join" hidden>
   <form id="joinForm">
     <svg class="logo"><use href="#i-logo"/></svg>
-    <h1>Keep your hisaab by chatting</h1>
-    <p>Send what you spend, the way you would message a friend. Hisaab keeps the budget.</p>
+    <h1 id="join-title">Sign in</h1>
+    <p id="join-sub"></p>
     <div id="step1">
-      <label>Your name <span class="req" aria-hidden="true">*</span><input id="f-name1" autocomplete="name" maxlength="40" required></label>
-      <label>Mobile number <span class="req" aria-hidden="true">*</span><input id="f-num" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="16" placeholder="90000 00000" required></label>
-      <label>Email <span class="req" aria-hidden="true">*</span><input id="f-mail" type="email" autocomplete="email" maxlength="120" aria-describedby="mailHint" required><small id="mailHint">We send a code here. Use the same email to open your chat again.</small></label>
+      <label data-new hidden>Your name <span class="req" aria-hidden="true">*</span><input id="f-name1" autocomplete="name" maxlength="40" required></label>
+      <label>Email <span class="req" aria-hidden="true">*</span><input id="f-mail" type="email" autocomplete="email" maxlength="120" required></label>
+      <label data-new hidden>Mobile number <span class="req" aria-hidden="true">*</span><input id="f-num" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="16" placeholder="90000 00000" required></label>
     </div>
     <div id="step2" hidden>
-      <label>Enter the OTP<input id="f-otp" class="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="otpHint"><small id="otpHint"></small></label>
+      <label>Enter the OTP<input id="f-otp" class="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="join-sub"></label>
     </div>
     <p class="err" role="alert"></p>
-    <button class="primary" id="join-go">Continue</button><button type="button" id="join-again" hidden>Send a new code</button><button type="button" id="join-back" hidden>Change my details</button><button type="button" id="useSample" hidden>Use the sample account</button>
+    <button class="primary" id="join-go">Continue</button><button type="button" id="join-again" hidden>Send a new code</button><button type="button" id="join-back" hidden>Change email</button><p class="or" id="join-or">New to Hisaab?</p><button type="button" id="join-switch">Create account</button><button type="button" id="useSample" hidden>Use the sample account</button>
   </form>
 </section>
 

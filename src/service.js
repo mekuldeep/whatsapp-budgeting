@@ -20,10 +20,11 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     const r = await store.findToken(hash(value), kind);
     return r && r.expires > clock() ? r : null;
   }
-  // A session for an account that sign-in has already chosen (see signin.js). The account is made the first time.
+  // A session for an account that sign-in has already chosen (see signin.js). It is made when a number is given, and null means there is no such account.
   async function open(userId, { phone, name, email }) {
-    const t = newToken('session', new Date(clock().getTime() + SESSION_DAYS * 864e5)), known = s => { s.user.name = name; s.user.email = email; return { out: null, tokens: [] }; };
+    const t = newToken('session', new Date(clock().getTime() + SESSION_DAYS * 864e5)), known = s => { if (name) s.user.name = name; s.user.email = email; return { out: null, tokens: [] }; };
     if (await store.change(userId, s => ({ ...known(s), tokens: [t.row] }))) return t.value;
+    if (!phone) return null;
     await store.createUser(userId === 'me' ? randomUUID() : userId, phone, t.row, clock()); await store.change(userId, known);
     if (net) for (const ev of await net.join(phone, net.address(userId))) await receive(userId, ev); // invites that were waiting for this number
     return t.value;

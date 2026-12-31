@@ -65,7 +65,7 @@ export async function api(method, path, body = {}) {
   await load; const at = method + ' ' + path;
   if (at === 'GET /api/me') return state ? { signedIn: true, sample: state.user.id === 'sample', phone: state.user.id === 'sample' ? 'Sample account' : state.user.id, history: structuredClone(history) } : { signedIn: false };
   if (at === 'POST /api/session') {
-    if (!body.sample) { const n = String(body.phone || '').replace(/\D/g, ''); if (!/\p{L}/u.test(body.name || '')) throw err(400, 'Enter your name.'); if (n.length !== 10) throw err(400, 'Enter a 10-digit mobile number.'); if (!/^\S+@\S+\.\S{2,}$/.test(String(body.email || '').trim())) throw err(400, 'Enter your email.'); if (body.otp === undefined) return { next: 'otp' }; if (body.otp !== '123456') throw err(403, 'That code is not right. The practice OTP is 123456.'); state = E.newState(n, now()); state.user.name = body.name.trim().slice(0, 24); }
+    if (!body.sample) { const make = body.name !== undefined || body.phone !== undefined, n = make ? String(body.phone || '').replace(/\D/g, '') : '9000000000'; if (make && !/\p{L}/u.test(body.name || '')) throw err(400, 'Enter your name.'); if (n.length !== 10) throw err(400, 'Enter a 10-digit mobile number.'); if (!/^\S+@\S+\.\S{2,}$/.test(String(body.email || '').trim())) throw err(400, 'Enter your email.'); if (body.otp === undefined) return { next: 'otp' }; if (body.otp !== '123456') throw err(403, 'That code is not right. The practice OTP is 123456.'); state = E.newState(n, now()); if (make) state.user.name = body.name.trim().slice(0, 24); }
     else state = E.sampleState(now());
     history = []; save(); return { ok: true };
   }

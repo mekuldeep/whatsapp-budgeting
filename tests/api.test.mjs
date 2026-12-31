@@ -26,8 +26,8 @@ const call = async (method, path, body, headers = {}) => { const r = await fetch
 let numbers = 0; const step = (phone, more) => call('POST', '/api/session', { name: 'Tester', phone, email: phone + '@example.com', ...more }), codeFor = to => mails.findLast(m => m.to === to)?.code;
 // Signs in like a person does. The wait between two codes is skipped by clearing it.
 const user = async (phone = String(8000000000 + numbers++), more) => {
-  const email = (more?.email || phone + '@example.com').trim().toLowerCase(); await db.query('delete from codes where email = $1', [email]); const a = await step(phone, more); assert.equal(a.next, 'otp', JSON.stringify(a));
-  const r = await step(phone, { ...more, otp: codeFor(email) }); assert.equal(r.status, 200, JSON.stringify(r)); return { cookie: r.cookie };
+  const email = (more?.email || phone + '@example.com').trim().toLowerCase(); await db.query('delete from codes where email = $1', [email]); let go = x => step(phone, { ...more, ...x }), a = await go(); if (/already has an account/.test(a.error)) { go = x => call('POST', '/api/session', { email, ...x }); a = await go(); } assert.equal(a.next, 'otp', JSON.stringify(a));
+  const r = await go({ otp: codeFor(email) }); assert.equal(r.status, 200, JSON.stringify(r)); return { cookie: r.cookie };
 };
 const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);
 const text = r => r.replies.map(x => x.text).join('\n');
@@ -36,9 +36,15 @@ test('name, number and email are required, and then the code from the email', as
   const p = '9000000000', to = p + '@example.com'; for (const more of [{ name: '' }, { name: '123' }, { name: undefined }, { phone: '12' }, { phone: '' }, { email: '' }, { email: undefined }, { email: 'not an email' }, { email: 'a@b.com, c@d.com' }]) assert.equal((await step(p, more)).status, 400, JSON.stringify(more));
   const n = mails.length, first = await step(p); assert.equal(first.next, 'otp'); assert.equal(first.cookie, undefined); assert.equal(mails.length, n + 1); assert.match(codeFor(to), /^\d{6}$/); assert.ok(!JSON.stringify(first).includes(codeFor(to)));
   assert.equal((await step(p)).next, 'otp'); assert.equal(mails.length, n + 1); // asked again at once: the same code still works
-  const code = codeFor(to), bad = code === '000000' ? '000001' : '000000'; assert.equal((await step(p, { otp: bad })).status, 403); assert.equal((await step(p, { otp: '' })).status, 403); const ok = await step(p, { otp: code }); assert.match(ok.raw, /HttpOnly; SameSite=Strict/); assert.equal((await step(p, { otp: code })).status, 403); // works once
+  const code = codeFor(to), bad = code === '000000' ? '000001' : '000000'; assert.equal((await step(p, { otp: bad })).status, 403); assert.equal((await step(p, { otp: '' })).status, 403); const ok = await step(p, { otp: code }); assert.match(ok.raw, /HttpOnly; SameSite=Strict/); assert.equal((await call('POST', '/api/session', { email: to, otp: code })).status, 403); // works once
   assert.equal((await call('GET', '/api/me')).signedIn, false); assert.equal((await send({}, 'coffee 10')).status, 401); assert.equal((await step('9000000009', { email: 'bounce@example.com' })).status, 502);
   const [c] = await db.query('select body from codes where email = $1', [to]); assert.ok(!JSON.stringify(c).includes(code));
+});
+test('signing in needs only the email, and creating an account needs a new one', async () => {
+  const p = '9222222221', email = p + '@example.com', login = more => call('POST', '/api/session', { email, ...more }); let n = mails.length; const none = await login(); assert.equal(none.status, 404); assert.match(none.error, /create one/); assert.equal((await login({ email: '' })).status, 400); assert.equal((await login({ otp: '123456' })).status, 404); assert.equal(mails.length, n);
+  const a = await user(p, { name: 'Asha' }); await send(a, 'coffee 70 upi'); n = mails.length; const again = await step(p); assert.equal(again.status, 409); assert.match(again.error, /sign in/); assert.equal(mails.length, n);
+  await db.query('delete from codes where email = $1', [email]); assert.equal((await login({ email: ' ' + email.toUpperCase() })).next, 'otp'); const r = await login({ otp: codeFor(email) }); assert.equal(r.status, 200); assert.match(text(await send({ cookie: r.cookie }, 'summary this month')), /₹70/);
+  const [u] = await db.query("select meta->'user'->>'name' as name from users where phone = $1", [p]); assert.equal(u.name, 'Asha');
 });
 test('codes expire, stop after wrong tries and are not sent without limit', () => {
   const t = 1e12, a = issue(null, t), bad = a.code === '000000' ? '000001' : '000000'; assert.equal(verify(a.rec, a.code, t + 9 * 60e3).state, 'ok'); assert.equal(verify(a.rec, a.code, t + 11 * 60e3).state, 'old'); assert.equal(verify(null, '123456', t).state, 'old');

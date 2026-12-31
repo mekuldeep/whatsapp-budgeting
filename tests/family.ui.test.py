@@ -8,7 +8,7 @@ async def main():
             b = await p.chromium.launch(channel='chrome', args=['--no-sandbox']); errs=[]
             async def person(n):
                 c = await b.new_context(viewport={'width':390,'height':780}, device_scale_factor=2); g = await c.new_page(); c.on('weberror', lambda e: errs.append(str(e.error)))
-                await g.goto('http://localhost:8137/'); await g.fill('#f-num', n); await g.fill('#f-name1','Rahul'); await g.fill('#f-mail', n + '@example.com'); await g.click('#join .primary'); await g.wait_for_selector('#step2:not([hidden])'); await g.fill('#f-otp','123456'); await g.click('#join .primary'); await g.wait_for_selector('.starters'); return g
+                await g.goto('http://localhost:8137/'); await g.click('#join-switch'); await g.fill('#f-num', n); await g.fill('#f-name1','Rahul'); await g.fill('#f-mail', n + '@example.com'); await g.click('#join .primary'); await g.wait_for_selector('#step2:not([hidden])'); await g.fill('#f-otp','123456'); await g.click('#join .primary'); await g.wait_for_selector('.starters'); return g
             async def say(g,t,want): await g.fill('#text',t); await g.press('#text','Enter'); await g.wait_for_selector(f'#thread .bot:has-text("{want}")')
             async def tap(g,t,want): await g.locator(f'#thread button:not([disabled]):has-text("{t}")').last.click(); await g.wait_for_selector(f'#thread .bot:has-text("{want}")')
             a = await person('9812345678'); r = await person('9856476548')
