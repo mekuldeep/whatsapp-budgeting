@@ -26,4 +26,4 @@ export function createHandler({ service, production = false, perAddress = 30 }) 
     } catch (e) { console.error(e); if (!res.headersSent) res.writeHead(500, HEADERS); res.end(); }
   };
 }
-export const listen = (handler, port) => new Promise(ok => { const s = http.createServer({ requestTimeout: 60000 }, handler); s.listen(port, () => ok(s)); });
+export const listen = (handler, port, host) => new Promise(ok => { const s = http.createServer({ requestTimeout: 60000 }, handler); s.listen(port, host, () => ok(s)); });

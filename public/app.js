@@ -177,7 +177,7 @@ function sampleBill() {
 
 /* account */
 // Signing in asks for the email. Creating an account also asks for a name and mobile number. Then both ask for the OTP.
-let ask = false, making = false, soon = null;
+let ask = false, making = false, soon = null, test = '';
 function countdown(b) { // a new code can be asked for after 45 seconds
   clearInterval(soon); let left = 45; const tick = () => { b.disabled = left > 0; b.textContent = left > 0 ? `Send a new code in ${left}s` : 'Send a new code'; if (left-- <= 0) clearInterval(soon); }; tick(); soon = setInterval(tick, 1000);
 }
@@ -186,7 +186,7 @@ function step(otp, create = making) {
   ask = otp; making = create; $('step1').hidden = $('join-or').hidden = $('join-switch').hidden = otp; $('step2').hidden = $('join-back').hidden = $('join-again').hidden = !otp; $('f-otp').value = ''; $('joinForm').querySelector('.err').textContent = '';
   for (const l of $('step1').querySelectorAll('[data-new]')) { l.hidden = !making; l.querySelector('input').disabled = !making; } // a disabled field is not required
   $('join-title').textContent = otp ? 'Check your email' : making ? 'Create account' : 'Sign in'; $('join-go').textContent = otp ? (making ? 'Create account' : 'Sign in') : 'Continue'; $('join-back').textContent = making ? 'Change my details' : 'Change email';
-  $('join-sub').textContent = otp ? (backend.demo ? 'This is a practice page, so no email is sent. The OTP is 123456.' : `We sent a 6-digit code to ${$('f-mail').value.trim()}. If you don't see it, look in Spam.`) : making ? 'Keep your hisaab by chatting. We will email you a code.' : 'Enter your email and we will send you a code.';
+  $('join-sub').textContent = otp ? (backend.demo ? 'This is a practice page, so no email is sent. The OTP is 123456.' : test ? `This is your local copy, so no email is sent. The OTP is ${test}.` : `We sent a 6-digit code to ${$('f-mail').value.trim()}. If you don't see it, look in Spam.`) : making ? 'Keep your hisaab by chatting. We will email you a code.' : 'Enter your email and we will send you a code.';
   $('join-or').textContent = making ? 'Already have an account?' : 'New to Hisaab?'; $('join-switch').textContent = making ? 'Sign in' : 'Create account'; (otp ? $('f-otp') : making ? $('f-name1') : $('f-mail')).focus(); if (otp) countdown($('join-again'));
 }
 $('join-switch').onclick = () => step(false, !making);
@@ -196,7 +196,7 @@ $('joinForm').onsubmit = async e => {
   e.preventDefault(); const err = $('joinForm').querySelector('.err'), go = $('join-go'), name = go.textContent; if (go.disabled) return; err.textContent = '';
   const otp = $('f-otp').value.replace(/\s/g, ''); if (ask && !/^\d{6}$/.test(otp)) return void (err.textContent = 'Type the 6-digit OTP.');
   go.disabled = true; go.textContent = 'Please wait…';
-  try { const r = await api('POST', '/api/session', { ...mine(), ...(ask && { otp }) }); go.textContent = name; if (r.next) step(true); else { await start(); step(false, false); if (!$('chat').hidden) $('text').focus(); } }
+  try { const r = await api('POST', '/api/session', { ...mine(), ...(ask && { otp }) }); go.textContent = name; test = r.test || ''; if (r.next) step(true); else { await start(); step(false, false); if (!$('chat').hidden) $('text').focus(); } }
   catch (x) { go.textContent = name; err.textContent = x.message; if (ask) { $('f-otp').value = ''; $('f-otp').focus(); } } finally { go.disabled = false; }
 };
 // Accounts made before emails were asked: adding one lets the person open this same chat again.

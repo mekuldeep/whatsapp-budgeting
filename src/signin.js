@@ -29,7 +29,7 @@ export function createSignIn({ codes, owners, send, open, newId }) {
     if (!send) throw fail(503, 'Email sign-in is not set up yet.');
     const r = await codes.start(email); if (r.many) throw fail(429, 'Too many codes were sent to this email. Please try again in an hour.');
     if (r.code) try { await send(email, r.code); } catch (e) { console.error('Sign-in email failed:', e.message); await codes.clear(email); throw e.address ? fail(400, 'The email could not be sent. Check the address and try again.') : fail(502, 'We cannot send codes right now. Your details are fine. Please try again later.'); }
-    return { next: 'otp' };
+    return { next: 'otp', ...(r.test && { test: r.test }) }; // test: the fixed code on your own computer (see local.js)
   }
   async function prove(email, typed) {
     const r = await codes.check(email, typed); if (r.state === 'old') throw fail(403, 'That code has expired. Get a new one.'); if (r.state === 'wrong') throw fail(403, `That code is not right. ${r.left === 1 ? '1 try' : r.left + ' tries'} left.`);
