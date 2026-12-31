@@ -9,6 +9,7 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL || '',
   dataDir: process.env.DATA_DIR || './data',
   brevoKey: process.env.BREVO_API_KEY || '',
+  brevoSender: process.env.BREVO_SENDER_EMAIL || '',
   gmailUser: process.env.GMAIL_USER || '',
   gmailPassword: process.env.GMAIL_APP_PASSWORD || '',
   resendKey: process.env.RESEND_API_KEY || '',

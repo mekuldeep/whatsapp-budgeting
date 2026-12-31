@@ -6,10 +6,10 @@ const words = code => ({
 const hide = s => String(s || '').replace(/[^\s@<("']+@[^\s@>)"']+/g, '(email)').slice(0, 200); // reasons are logged without any email address
 const refused = (why, address) => Object.assign(new Error(why), { address }); // address: true when the address itself was the problem
 
-// Brevo. It sends as the address that was confirmed there under Senders, so only the key is needed. url is only changed by tests.
-export function brevo({ key, url = 'https://api.brevo.com/v3' }, fetcher = fetch) {
+// Brevo. from is an address confirmed there under Senders. Without it, a confirmed one is looked up, which a key that may only send cannot do. url is only changed by tests.
+export function brevo({ key, from, url = 'https://api.brevo.com/v3' }, fetcher = fetch) {
   key = String(key || '').trim(); if (!key) return undefined;
-  let sender;
+  let sender = String(from || '').trim();
   const call = async (path, body) => {
     const res = await fetcher(url + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(10000), headers: { 'api-key': key, accept: 'application/json', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
     const r = await res.json().catch(() => ({}));

@@ -157,5 +157,6 @@ test('Brevo sends as the confirmed sender', async () => {
   assert.deepEqual(calls[1].body.sender, { name: 'Hisaab', email: 'app@example.com' }); assert.deepEqual(calls[1].body.to, [{ email: 'a@example.com' }]); assert.match(calls[1].body.textContent, /012345/); assert.match(calls[1].body.htmlContent, /012345/);
   fail = { status: 400, body: { code: 'invalid_parameter', message: 'email is not valid in to' } }; await assert.rejects(send('x', '1'), e => e.address === true);
   fail = { status: 401, body: { code: 'unauthorized', message: 'unknown IP, ask me@example.com' } }; await assert.rejects(send('a@example.com', '1'), e => !e.address && /401 unauthorized: unknown IP, ask \(email\)/.test(e.message));
+  fail = undefined; calls.length = 0; await brevo({ key: 'k', from: ' set@example.com ' }, f)('a@example.com', '1'); assert.equal(calls.length, 1); assert.equal(calls[0].body.sender.email, 'set@example.com');
   senders = []; await assert.rejects(brevo({ key: 'k' }, f)('a@example.com', '1'), /no confirmed sender/); assert.equal(brevo({ key: '' }), undefined);
 });
