@@ -216,9 +216,9 @@ function emailForm() {
   }); $('dlg').className = '';
 }
 async function signOut() { await api('DELETE', '/api/session', {}); location.reload(); }
-function askOut() { // an account with no email cannot be opened again, so it asks for the email first
-  if (me?.email === false && !backend.demo) { emailForm(); return toast('Add your email first, or you cannot open this chat again.'); }
-  form('Log out?', `<p class="sub">${backend.demo ? 'This practice chat will be cleared.' : 'Your chat and expenses stay saved. Sign in with the same email to see them again.'}</p>`, 'Log out', signOut); $('dlg').className = '';
+function askOut() {
+  const lost = me?.email === false && !backend.demo; // an older account with no email cannot be opened again, so say that clearly, but never keep anyone in
+  form('Log out?', `<p class="sub">${backend.demo ? 'This practice chat will be cleared.' : lost ? '<b>This chat has no email saved, so you cannot open it again after you log out.</b> To keep it, tap Cancel and add an email that is not used by another Hisaab account.' : 'Your chat and expenses stay saved. Sign in with the same email to see them again.'}</p>`, lost ? 'Log out anyway' : 'Log out', signOut); $('dlg').className = '';
 }
 $('logout').onclick = askOut;
 $('useSample').onclick = async () => { await api('POST', '/api/session', { sample: true }); await start(); };
