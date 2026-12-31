@@ -5,6 +5,8 @@
 
 import * as F from './family.js';
 import * as R from './report.js';
+// What the dashboard shows. split is only for reading: it is worked out here and never saved.
+export const books = s => ({ budgets: s.budgets, entries: s.entries.map(e => { const split = F.splitWith(s, e); return split ? { ...e, split } : e; }), transfers: s.transfers });
 export const found = (state, mail, account, now = new Date()) => stamp(state, { replies: F.found(state, mail, account, now) }).replies;
 export const receive = (state, ev, now = new Date()) => stamp(state, { replies: F.receive(state, ev, now) }).replies;
 export const CATEGORIES = ['Food', 'Coffee', 'Groceries', 'Travel', 'Fuel', 'Bills', 'Shopping', 'Health', 'Fun', 'Other'];
@@ -308,7 +310,7 @@ function listReply(state, it, now, L) {
   const what = [it.q || it.name, it.pay && payName(it.pay, L)].filter(Boolean).join(' · '), when = range === 'all' ? '' : ` (${pick(L, ...RANGE[range])})`, title = (miss ? pick(L, `I found nothing for "${miss}". Here is the rest:`, `"${miss}" ke liye kuch nahi mila. Baaki ye hai:`, `"${miss}" के लिए कुछ नहीं मिला। बाकी यह है:`) + '\n\n' : '') + `*${what ? what[0].toUpperCase() + what.slice(1) + ' ' : pick(L, 'All ', 'Saare ', 'सभी ')}${pick(L, 'payments', 'payments', 'भुगतान')}*${when}`, n = list.length, unset = it.pay ? state.entries.filter(e => !e.pay && e.day >= a && e.day <= b).length : 0;
   const note = unset ? `\n\n` + pick(L, `${unset} expense${unset > 1 ? 's have' : ' has'} no payment method set.`, `${unset} kharche me payment method nahi hai.`, `${unset} खर्च में भुगतान का तरीका नहीं है।`) : '';
   if (!n) return say(`${title}\n${pick(L, 'Nothing found.', 'Kuch nahi mila.', 'कुछ नहीं मिला।')}${note}`);
-  const rows = list.slice(0, 15).map(e => `${shortDay(e.day)}: ${e.item} · *${rupees(e.amount)}*${it.name || same(e.item, e.cat) ? '' : ' → ' + e.cat}${!it.pay && e.pay ? ' · ' + payName(e.pay, L) : ''}`);
+  const rows = list.slice(0, 15).map(e => `${shortDay(e.day)}: ${e.item}${F.splitWith(state, e, L)} · *${rupees(e.amount)}*${it.name || same(e.item, e.cat) ? '' : ' → ' + e.cat}${!it.pay && e.pay ? ' · ' + payName(e.pay, L) : ''}`);
   return say(`${title}\n${pick(L, 'Total', 'Total', 'कुल')}: *${rupees(r2(list.reduce((t, e) => t + e.amount, 0)))}* (${n})\n\n${rows.join('\n')}${n > 15 ? '\n' + pick(L, `and ${n - 15} more. Type "dashboard" to see all.`, `aur ${n - 15}. Sab dekhne ke liye "dashboard" likhiye.`, `और ${n - 15}। सब देखने के लिए "डैशबोर्ड" लिखें।`) : ''}${note}`);
 }
 export function parse(state, text, now = new Date()) {
@@ -826,7 +828,7 @@ export function execute(state, it, L, now = new Date(), source) {
     case 'recent': {
       const list = [...state.entries].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.id.slice(1) - a.id.slice(1))).slice(0, Math.min(10, Math.max(1, Math.round(it.n || 5))));
       if (!list.length) return out(say(pick(L, 'You have no saved expenses yet.', 'Abhi koi kharcha save nahi hai.', 'अभी कोई खर्च सेव नहीं है।')));
-      return out(say(`*${list.length > 1 ? pick(L, `Last ${list.length} expenses`, `Pichle ${list.length} kharche`, `पिछले ${list.length} खर्च`) : pick(L, 'Last expense', 'Pichla kharcha', 'पिछला खर्च')}*\n` + list.map(e => `${shortDay(e.day)}: ${e.item} · *${rupees(e.amount)}* → ${e.cat}`).join('\n')));
+      return out(say(`*${list.length > 1 ? pick(L, `Last ${list.length} expenses`, `Pichle ${list.length} kharche`, `पिछले ${list.length} खर्च`) : pick(L, 'Last expense', 'Pichla kharcha', 'पिछला खर्च')}*\n` + list.map(e => `${shortDay(e.day)}: ${e.item}${F.splitWith(state, e, L)} · *${rupees(e.amount)}* → ${e.cat}`).join('\n')));
     }
     case 'delete_entry': case 'delete_entries': {
       const all = it.intent === 'delete_entries', e = !all && state.entries.find(x => x.id === it.id), n = state.entries.length;

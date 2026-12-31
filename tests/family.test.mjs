@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../src/core/engine.js';
 import { toWhatsApp } from '../src/whatsapp/format.js';
+import { reportData } from '../src/core/report.js';
 const now = new Date(2026, 11, 29, 12), RP = '9812345678', BP = '9856476548', RM = 'rahul@example.com', BM = 'bhai@example.com';
 // Two separate accounts and the post between them, as the service does it. joined: whether the second person has an account yet.
 function pair(joined = true, name) {
@@ -93,4 +94,11 @@ test('splitting with buttons only', () => {
 test('asking who is connected shows the member list', () => {
   const { a, say } = connected(); for (const m of ['tell me all connected family member', 'all members', 'family', 'show my family members', 'who is connected', 'how can i check all connected members', 'mere family members dikhao', 'kaun kaun juda hai', 'परिवार दिखाओ']) assert.match(say(a, m)[0].text, /\*Brother\* \(bhai@example.com\)\n(Connected|Juda hua|जुड़े हुए)/, m);
   const n = a.entries.length; say(a, 'family dinner 900'); assert.equal(a.entries.length, n + 1); a.pending = null; const r = say(a, 'remove bhai'); assert.deepEqual(r[0].buttons.map(b => b.title), ['Yes, remove', 'No, keep']); say(a, 'no'); assert.equal(a.family.length, 1);
+});
+test('lists show who an expense was split with', () => {
+  const { a, b, say, press, last } = connected(); say(a, 'dinner 1500 upi'); say(a, 'split dinner with bhai'); say(a, 'yes'); say(b, 'coffee 60 upi');
+  const seen = say(b, 'let me know my all expenses ?')[0].text; assert.match(seen, /29 Dec: dinner \(to Rahul\) · \*₹750\*/); assert.match(seen, /29 Dec: coffee · \*₹60\*/); assert.match(say(a, 'show all my expenses')[0].text, /dinner \(split with Brother\) · \*₹750\*/); assert.match(say(b, 'मेरे सारे खर्च दिखाओ')[0].text, /dinner \(Rahul को\)/);
+  assert.equal(E.books(b).entries.find(e => e.item === 'dinner').split, ' (to Rahul)'); assert.equal(b.entries.find(e => e.item === 'dinner').split, undefined); assert.ok(reportData(b, { from: '2026-12-01', to: '2026-12-31' }, now).rows.some(r => r.item === 'Dinner (to Rahul)'));
+  say(b, 'remove rahul'); say(b, 'yes'); assert.match(say(b, 'show all my expenses')[0].text, /dinner \(to Rahul\)/); // the name stays after they are removed
+  const p = connected(); p.say(p.a, 'dinner 1500 upi'); p.say(p.a, 'split dinner with bhai'); p.say(p.a, 'yes'); p.press(p.b, 'Not mine', p.last('B')); assert.doesNotMatch(p.say(p.a, 'show all my expenses')[0].text, /split with/);
 });

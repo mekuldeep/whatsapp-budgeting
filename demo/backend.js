@@ -61,7 +61,7 @@ async function handle(m) {
   if (!r.needAI) return out;
   try { return [...out, ...E.handleIntent(state, await ask(E.textPrompt(state, text, now())), now(), m.type === 'audio' ? 'voice' : 'text').replies]; } catch (e) { const t = why(e); return [...out, t && !r.useful ? { text: t } : r.fallback]; }
 }
-const books = () => ({ budgets: state.budgets, entries: state.entries, transfers: state.transfers, expires: null });
+const books = () => ({ ...E.books(state), expires: null });
 export async function api(method, path, body = {}) {
   await load; const at = method + ' ' + path;
   if (at === 'GET /api/me') return state ? { signedIn: true, sample: state.user.id === 'sample', phone: state.user.id === 'sample' ? 'Sample account' : state.user.id, history: structuredClone(history) } : { signedIn: false };

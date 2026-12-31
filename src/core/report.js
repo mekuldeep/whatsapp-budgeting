@@ -1,5 +1,6 @@
 // PDF reports: understands "send my December report" or "UPI expenses PDF", and collects the numbers. src/report/pdf.js draws the page.
 import { tokens, plain, same, cap, pick, say, rupees, dayKey, monthKey, fromKey, rangeOf, totals, monthViews, findBudget, CATEGORIES, PAY, namedBudgets } from './engine.js';
+import { splitWith } from './family.js';
 
 const FILE = /(^| )(pdfs?|statement|export|download|excel|xlsx?|csv|spreadsheet|पीडीएफ)( |$)/, REPORT = /(^| )(report|रिपोर्ट)( |$)/;
 const ASKS = /(^| )(send|share|get|give|make|create|generate|need|want|full|monthly|bhejo|bhej|chahiye|banao|भेजो|चाहिए|बनाओ)( |$)/;
@@ -42,7 +43,7 @@ export function reportData(state, q, now) {
     budgets: views.map(v => ({ name: v.name, goal: v.goal, spent: v.spent, total: v.goal ? v.target : v.total, left: v.left })),
     spending: t.by.filter(([c]) => !views.some(v => same(v.name, c))), pay: q.pay && q.pay !== 'card' ? [] : t.how.map(([k, v]) => [k ? PAY[k][0] : 'Not set', v]),
     family: whole ? (state.family || []).filter(f => f.status === 'active' && f.bal).map(f => ({ name: f.name, bal: f.bal })) : [],
-    rows: list.slice(-MAX_ROWS).map(e => ({ day: day(e.day, { day: 'numeric', month: 'short' }), item: e.item.charAt(0).toUpperCase() + e.item.slice(1), cat: e.cat, pay: e.pay ? PAY[e.pay][0] : '', amount: e.amount })), skipped: Math.max(0, list.length - MAX_ROWS),
+    rows: list.slice(-MAX_ROWS).map(e => ({ day: day(e.day, { day: 'numeric', month: 'short' }), item: e.item.charAt(0).toUpperCase() + e.item.slice(1) + splitWith(state, e), cat: e.cat, pay: e.pay ? PAY[e.pay][0] : '', amount: e.amount })), skipped: Math.max(0, list.length - MAX_ROWS),
     file: ['Hisaab', q.name, q.pay && PAY[q.pay][0], period(q).replace(/^All expenses$/, 'All')].filter(Boolean).join(' ').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '') + '.pdf',
   };
 }

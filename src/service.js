@@ -142,7 +142,7 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     const m = await store.me(userId);
     return m && { phone: m.phone, email: !!(await store.load(userId))?.user.email, voice: !!ai?.voice, bills: !!ai?.bill, history: m.history };
   }
-  const books = s => ({ budgets: s.budgets, entries: s.entries, transfers: s.transfers });
+  const books = E.books;
   const dashboard = async w => ({ ...books(await store.load(w.userId)), expires: w.expires.toISOString() });
   const edit = (w, op, a = {}) => change(w.userId, (s, now) => {
     const result = E.applyEdit(s, op, a, now);

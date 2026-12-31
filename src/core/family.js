@@ -165,7 +165,7 @@ function share(s, now, L) { // the last yes
   return say(pick(L, `Sent to ${f.name}.`, `${f.name} ko bhej diya.`, `${f.name} को भेज दिया।`) + `\n\n${text}\n\n` + pick(L, `${f.name} ${owes(f, L)} in total.`, `Kul: ${f.name} ${owes(f, L)}.`, `कुल: ${f.name} ${owes(f, L)}।`), { buttons: [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें'))] });
 }
 function sendShare(s, f, e, amount, note) {
-  const left = r2(e.amount - amount), x = { id: id(), dir: 'out', with: f.id, entry: e.id, was: { ...e }, amount, item: e.item, note: note || '' };
+  const left = r2(e.amount - amount), x = { id: id(), dir: 'out', with: f.id, who: f.name, entry: e.id, was: { ...e }, amount, item: e.item, note: note || '' };
   commit(s, 'share', [['entries', left > 0 ? { ...e, amount: left } : null, e.id]]); s.undo.at(-1).share = x.id;
   s.shares.push(x); if (s.shares.length > 200) s.shares.shift(); f.bal = r2(f.bal + amount);
   post(s, { account: f.account }, 'share', { share: x.id, item: e.item, cat: e.cat, day: e.day, amount, total: e.amount, note: x.note });
@@ -176,6 +176,11 @@ function release(s, f, L) { // they are connected now, so the splits that waited
     else out.push(pick(L, `One split of ${rupees(w.amount)} was not sent, because that expense was changed or deleted.`, `${rupees(w.amount)} ka ek split nahi bheja, kyunki wo kharcha badal gaya ya delete ho gaya.`, `${rupees(w.amount)} का एक हिस्सा नहीं भेजा, क्योंकि वह खर्च बदल गया या हट गया।`));
   }
   delete f.wait; s.pending = open; if (out.length) out.push(`${f.name}: ${owes(f, L)}.`); return out;
+}
+// Who an expense was split with, to show next to it: " (to Rahul)" when it is this person's part of Rahul's bill, " (split with Priya)" on their own bill.
+export function splitWith(s, e, L = 'en') {
+  const on = (s.shares || []).filter(x => x.entry === e.id && !x.off), names = d => [...new Set(on.filter(x => x.dir === d).map(x => s.family.find(f => f.id === x.with)?.name || x.who).filter(Boolean))].join(', '), to = names('in'), out = names('out');
+  return to ? pick(L, ` (to ${to})`, ` (${to} ko)`, ` (${to} को)`) : out ? pick(L, ` (split with ${out})`, ` (${out} ke saath split)`, ` (${out} के साथ बाँटा)`) : '';
 }
 // The books on both sides go back to how they were before one share.
 function giveBack(s, x) {
@@ -324,7 +329,7 @@ export function receive(s, ev, now) {
   if (ev.type === 'share') {
     if (!(ev.amount > 0) || ev.amount > 1e8) return []; const cat = findBudget(s, ev.cat)?.name || CATEGORIES.find(c => same(c, ev.cat)) || 'Other', item = clean(ev.item, 60) || cat;
     const open = s.pending; addEntries(s, [{ item, amount: r2(ev.amount), cat, day: ev.day }], now, L, 'family'); s.pending = open; const e = newest(s); s.undo.at(-1).got = ev.share; s.undo.at(-1).label = 'share';
-    s.shares.push({ id: ev.share, dir: 'in', with: f.id, entry: e.id, amount: r2(ev.amount), item, cat }); if (s.shares.length > 200) s.shares.shift(); f.bal = r2(f.bal - ev.amount);
+    s.shares.push({ id: ev.share, dir: 'in', with: f.id, who: f.name, entry: e.id, amount: r2(ev.amount), item, cat }); if (s.shares.length > 200) s.shares.shift(); f.bal = r2(f.bal - ev.amount);
     return one(say(pick(L, `*${f.name}* shared an expense with you: ${item}\nYour part: *${rupees(ev.amount)}* of ${rupees(ev.total)}`, `*${f.name}* ne aapke saath kharcha share kiya: ${item}\nAapka hissa: *${rupees(ev.amount)}* (kul ${rupees(ev.total)})`, `*${f.name}* ने आपके साथ खर्च साझा किया: ${item}\nआपका हिस्सा: *${rupees(ev.amount)}* (कुल ${rupees(ev.total)})`) + says(f.name) + `\n\n${pick(L, `Added to your ${cat}.`, `Aapke ${cat} me jod diya.`, `आपके ${cat} में जोड़ दिया।`)} ${f.bal < 0 ? pick(L, `You owe ${f.name} ${rupees(-f.bal)} in total.`, `Aapko ${f.name} ko kul ${rupees(-f.bal)} dene hain.`, `आपको ${f.name} को कुल ${rupees(-f.bal)} देने हैं।`) : `${f.name}: ${owes(f, L)}.`}`,
       { buttons: [btn('famfine~' + ev.share, pick(L, 'Okay', 'Theek hai', 'ठीक है')), btn('famrep~' + f.id, pick(L, 'Reply', 'Jawab do', 'जवाब दें')), btn('famnot~' + ev.share, pick(L, 'Not mine', 'Mera nahi hai', 'मेरा नहीं है'))] }));
   }
