@@ -8,7 +8,7 @@ export const config = {
   port: +process.env.PORT || 8123,
   databaseUrl: process.env.DATABASE_URL || '',
   dataDir: process.env.DATA_DIR || './data',
-  accessCode: process.env.APP_ACCESS_CODE || '',
+  otp: process.env.TEST_OTP || '123456', // for testing only, see src/signin.js
   aiDailyLimit: +process.env.AI_DAILY_LIMIT || 50,
   claudeKey: process.env.ANTHROPIC_API_KEY || '',
   claudeModel: process.env.CLAUDE_MODEL || 'claude-haiku-5-5',
@@ -17,4 +17,3 @@ export const config = {
   geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
 };
 if (production && !config.databaseUrl) throw new Error('Set DATABASE_URL in production.');
-if (production && config.accessCode.length < 8) throw new Error('Set APP_ACCESS_CODE (8 or more characters) in production, so strangers cannot use up your AI limit.');

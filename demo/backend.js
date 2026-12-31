@@ -64,7 +64,11 @@ const books = () => ({ budgets: state.budgets, entries: state.entries, transfers
 export async function api(method, path, body = {}) {
   await load; const at = method + ' ' + path;
   if (at === 'GET /api/me') return state ? { signedIn: true, sample: state.user.id === 'sample', phone: state.user.id === 'sample' ? 'Sample account' : state.user.id, history: structuredClone(history) } : { signedIn: false };
-  if (at === 'POST /api/session') { const n = String(body.phone || '').replace(/\D/g, ''); if (!body.sample && n.length !== 10) throw err(400, 'Enter a 10-digit test number.'); state = body.sample ? E.sampleState(now()) : E.newState(n, now()); history = []; save(); return { ok: true }; }
+  if (at === 'POST /api/session') {
+    if (!body.sample) { const n = String(body.phone || '').replace(/\D/g, ''); if (!/\p{L}/u.test(body.name || '')) throw err(400, 'Enter your name.'); if (n.length !== 10) throw err(400, 'Enter a 10-digit mobile number.'); if (body.otp === undefined) return { next: 'otp' }; if (body.otp !== '123456') throw err(403, 'That OTP is not right.'); state = E.newState(n, now()); state.user.name = body.name.trim().slice(0, 24); }
+    else state = E.sampleState(now());
+    history = []; save(); return { ok: true };
+  }
   if (!state) throw err(401, 'Start again.');
   if (at === 'POST /api/message') { const replies = E.compact([...await handle(body), ...family()]), { data, id, ...b } = body; history.push({ body: b, replies: replies.map(({ link, ...r }) => (link ? { ...r, link: { title: link.title, old: true } } : r)), at: now().toISOString() }); save(); return { replies: structuredClone(replies) }; }
   if (at === 'GET /api/dashboard') return structuredClone(books());

@@ -1,4 +1,3 @@
-import { makePin, tryPin } from '../src/pin.js';
 import { fonts } from '../src/report/fonts.js';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,19 +12,20 @@ const wait = async () => { if (delay) await new Promise(r => setTimeout(r, delay
 const ai = { text: wait, bill: wait, voice: wait };
 before(async () => {
   db = await openDb({ databaseUrl: process.env.TEST_DATABASE_URL, dataDir: 'memory://' }); await migrate(db); await migrate(db); // TEST_DATABASE_URL must point to an empty test database
-  const service = createService({ store: pgStore(db), ai, fonts, aiDailyLimit: 4, clock: () => time || new Date() });
-  server = await listen(createHandler({ service, accessCode: 'team-code-1' }), 0); url = 'http://127.0.0.1:' + server.address().port;
+  const service = createService({ store: pgStore(db), ai, fonts, aiDailyLimit: 4, otp: '123456', clock: () => time || new Date() });
+  server = await listen(createHandler({ service }), 0); url = 'http://127.0.0.1:' + server.address().port;
 });
 after(async () => { server.close(); server.closeAllConnections(); await db.close(); });
 const call = async (method, path, body, headers = {}) => { const r = await fetch(url + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }); return { status: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0], raw: r.headers.get('set-cookie'), ...(await r.json().catch(() => ({}))) }; };
-let numbers = 0; const PIN = '7391', login = (phone, pin) => call('POST', '/api/session', { phone, code: 'team-code-1', ...(pin && { pin }) });
-const user = async (phone = String(8000000000 + numbers++), pin = PIN) => { const r = await login(phone, pin); assert.equal(r.status, 200, JSON.stringify(r)); return { cookie: r.cookie }; };
+let numbers = 0; const login = (phone, more) => call('POST', '/api/session', { name: 'Tester', phone, otp: '123456', ...more });
+const user = async (phone = String(8000000000 + numbers++), more) => { const r = await login(phone, more); assert.equal(r.status, 200, JSON.stringify(r)); return { cookie: r.cookie }; };
 const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);
 const text = r => r.replies.map(x => x.text).join('\n');
 
-test('access code and test number are required', async () => {
-  assert.equal((await call('POST', '/api/session', { phone: '9000000000', code: 'x' })).status, 403); assert.equal((await call('POST', '/api/session', { phone: '12', code: 'team-code-1' })).status, 400);
-  assert.equal((await call('GET', '/api/me')).signedIn, false); assert.equal((await send({}, 'coffee 10')).status, 401); assert.match((await login('9000000000', PIN)).raw, /HttpOnly; SameSite=Strict/);
+test('name and number are required, email is not, and then the OTP', async () => {
+  const p = '9000000000'; for (const more of [{ name: '' }, { name: '123' }, { name: undefined }, { phone: '12' }, { phone: '' }, { email: 'not an email' }]) assert.equal((await login(p, more)).status, 400, JSON.stringify(more));
+  const first = await login(p, { otp: undefined }); assert.equal(first.next, 'otp'); assert.equal(first.cookie, undefined); for (const otp of ['', '000000', '12345', null + '']) { const r = await login(p, { otp }); assert.equal(r.status, 403); assert.equal(r.cookie, undefined); }
+  assert.equal((await call('GET', '/api/me')).signedIn, false); assert.equal((await send({}, 'coffee 10')).status, 401); assert.match((await login(p, { email: '' })).raw, /HttpOnly; SameSite=Strict/);
 });
 test('messages, budgets and undo are saved between requests', async () => {
   const u = await user(); assert.match(text(await send(u, 'Create a Coffee budget of 1000')), /Welcome[\s\S]*Budget created/); assert.match(text(await send(u, 'coffee 120.50')), /₹879.50 left/);
@@ -81,7 +81,7 @@ test('Sarvam-style voice: rules read the words first, then the text AI', async (
 
 test('family: an invite waits for a new number, and a shared expense reaches the other account', async () => {
   const press = (h, r, title) => send(h, { type: 'action', action: r.replies.flatMap(z => z.buttons || []).find(z => z.title === title).id }), notes = async (h, after = 0) => (await call('GET', '/api/updates?after=' + after, null, h)).notes;
-  const m = await user('9812345678'); await send(m, 'add my brother 9856476548 in this chat'); await press(m, await send(m, 'Rahul'), 'Send invite'); const v = await user('9856476548'); let got = await notes(v); assert.match(got[0].replies[0].text, /wants to add you/); await press(v, got[0], 'Accept'); assert.match((await notes(m))[0].replies[0].text, /accepted/);
+  const m = await user('9812345678', { name: 'Rahul' }), r0 = await send(m, 'add my brother 9856476548 in this chat'); await press(m, r0, 'Send invite'); const v = await user('9856476548'); let got = await notes(v); assert.match(got[0].replies[0].text, /wants to add you/); await press(v, got[0], 'Accept'); assert.match((await notes(m))[0].replies[0].text, /accepted/);
   await send(m, 'electricity bill 5000 upi'); await press(m, await send(m, 'send 50 percent to bhai'), 'Yes, send'); got = await notes(v, got[0].seq); assert.match(got[0].replies[0].text, /Your part: \*₹2,500\*/); assert.match(text(await send(v, 'summary this month')), /₹2,500/);
   assert.equal((await notes(v, got[0].seq)).length, 0); await send(m, 'undo'); assert.match((await notes(v, got[0].seq))[0].replies[0].text, /took back/); const w = await user('9000000001'); assert.equal((await notes(w)).length, 0); assert.equal((await call('GET', '/api/updates?after=0')).status, 401);
 });
@@ -94,20 +94,16 @@ test('a PDF report opens only for the person it belongs to', async () => {
   const other = await get(b, f.q); assert.equal(other.status, 200); assert.ok(other.bytes.length < mine.bytes.length); // b sees only an empty report of their own
 });
 
-test('one number opens one account, and only with its PIN', async () => {
-  const p = '9111111111'; assert.equal((await login(p)).next, 'new'); assert.equal((await login(p, '12')).status, 400); assert.equal((await login(p, '1111')).status, 400);
-  const a = await user(p, '7391'); await send(a, 'create a Food budget of 5000'); await send(a, 'lunch 200 upi'); assert.equal((await login(p)).next, 'pin');
-  const b = await user(p, '7391'); assert.match(text(await send(b, 'food budget')), /₹4,800 left/); assert.notEqual(a.cookie, b.cookie); assert.equal((await call('GET', '/api/me', null, b)).pin, true); assert.ok((await call('GET', '/api/me', null, b)).history.length >= 3);
-  assert.equal((await call('POST', '/api/pin', { pin: '8642' }, b)).status, 200); assert.equal((await login(p, '7391')).status, 403); assert.equal((await login(p, '8642')).status, 200); assert.equal((await call('POST', '/api/pin', { pin: '8642' })).status, 401);
+test('the same number or email opens the same chat', async () => {
+  const a = await user('9111111111', { email: 'Ravi@Example.com ' }); await send(a, 'create a Food budget of 5000'); await send(a, 'lunch 200 upi'); const left = async h => text(await send(h, 'food budget'));
+  assert.match(await left(await user('+91 91111 11111')), /₹4,800 left/); assert.match(await left(await user('9111111112', { email: 'ravi@example.com' })), /₹4,800 left/); assert.ok((await call('GET', '/api/me', null, await user('9111111111'))).history.length >= 4);
+  const other = await user('9111111112'); assert.match(await left(other), /₹4,800 left/); // that number was new, so it now opens the same account too
+  const b = await user('9111111113'); assert.doesNotMatch(await left(b), /4,800/); assert.match(await left(await user('9111111113', { email: 'ravi@example.com' })), /₹4,800 left/); assert.doesNotMatch(await left(await user('9111111113')), /4,800/); // a number that has an account keeps it
+  assert.equal((await call('DELETE', '/api/me', {}, a)).status, 200); assert.doesNotMatch(await left(await user('9111111111', { email: 'ravi@example.com' })), /4,800/);
 });
-test('guessing a PIN is stopped', async () => {
-  const p = '9222222222'; await user(p, '7391'); const tries = []; for (let i = 0; i < 6; i++) tries.push((await login(p, '500' + i)).status); assert.deepEqual(tries, [403, 403, 403, 403, 429, 429]); assert.equal((await login(p, '7391')).status, 429); // even the right PIN waits
-  const rec = makePin('7391'), t = 1e12; for (let i = 0; i < 5; i++) tryPin(rec, '0000', t); assert.equal(tryPin(rec, '7391', t + 14 * 60e3).state, 'locked'); for (let i = 0; i < 5; i++) tryPin(rec, '0000', t + 16 * 60e3); assert.equal(tryPin(rec, '7391', t + 60 * 60e3).state, 'locked'); assert.equal(tryPin(rec, '7391', t + 80 * 60e3).state, 'ok');
+test('the name from sign-in is used on invites, and family still reaches someone who signs in again', async () => {
+  const p = '9333333333', press = (h, r, title) => send(h, { type: 'action', action: r.replies.flatMap(z => z.buttons || []).find(z => z.title === title).id }), notes = async h => (await call('GET', '/api/updates?after=0', null, h)).notes;
+  const me = await user('9444444444', { name: 'Rahul' }), r = await send(me, 'add my brother ' + p); await press(me, r, 'Send invite'); const bro = await user(p); const inv = (await notes(bro))[0]; assert.match(inv.replies[0].text, /\*Rahul\*[\s\S]*wants to add you/); await press(bro, inv, 'Accept');
+  const again = await user(p); await send(me, 'rent 10000 upi'); await press(me, await send(me, 'split 10000 rent with brother'), 'Yes, send'); assert.match((await notes(again)).at(-1).replies[0].text, /shared an expense with you: rent/);
 });
-test('an account from before PINs keeps its data when it sets one, and family still reaches it', async () => {
-  const p = '9333333333', a = await user(p); await send(a, 'coffee 70 upi'); await db.query('delete from logins where phone = $1', [p]); assert.equal((await call('GET', '/api/me', null, a)).pin, false); const seen = await login(p); assert.equal(seen.next, 'new'); assert.equal(seen.used, true);
-  assert.equal((await call('POST', '/api/pin', { pin: '8642' }, a)).status, 200); const again = await user(p, '8642'); assert.match(text(await send(again, 'summary this month')), /₹70/);
-  const press = (h, r, title) => send(h, { type: 'action', action: r.replies.flatMap(z => z.buttons || []).find(z => z.title === title).id }), notes = async h => (await call('GET', '/api/updates?after=0', null, h)).notes;
-  const me = await user('9444444444'); await send(me, 'add my brother ' + p); await press(me, await send(me, 'Rahul'), 'Send invite'); await press(again, (await notes(again))[0], 'Accept'); const third = await user(p, '8642'); await send(me, 'rent 10000 upi'); await press(me, await send(me, 'split 10000 rent with brother'), 'Yes, send'); assert.match((await notes(third)).at(-1).replies[0].text, /shared an expense with you: rent/);
-  assert.equal((await call('DELETE', '/api/me', {}, a)).status, 200); assert.equal((await login(p)).next, 'new');
-});
+test('guessing the OTP is slowed down', async () => { let last; for (let i = 0; i < 12; i++) last = await login('9222222222', { otp: String(500000 + i) }); assert.equal(last.status, 429); });

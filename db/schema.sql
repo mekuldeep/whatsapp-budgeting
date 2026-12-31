@@ -3,7 +3,7 @@ create table if not exists users (
   id uuid primary key,
   channel text not null check (channel in ('web', 'whatsapp')),
   channel_id text not null,              -- web: random; whatsapp: Meta's user ID
-  phone text,                            -- sign-in uses the logins table
+  phone text,                            -- sign-in uses the owners table
   lang text not null default 'en',
   meta jsonb not null default '{}',      -- pending question, undo steps, learned categories, id counter
   created_at timestamptz not null default now(),
@@ -41,8 +41,8 @@ create table if not exists messages (
   primary key (user_id, client_id)
 );
 create index if not exists messages_seq on messages (user_id, seq);
-create table if not exists logins ( -- web sign-in: the account a number opens, and its PIN (salted hash, wrong tries, lock)
-  phone text primary key, account uuid not null, pin jsonb not null
+create table if not exists owners ( -- web sign-in: the account that a number, or "email:" and an address, opens
+  key text primary key, account uuid not null
 );
 create table if not exists waiting ( -- family invites for a number that has no account yet
   phone text not null, id text not null, body jsonb not null, at timestamptz not null default now(), primary key (phone, id)
@@ -64,4 +64,4 @@ alter table messages enable row level security;
 alter table tokens enable row level security;
 alter table ai_usage enable row level security;
 alter table waiting enable row level security;
-alter table logins enable row level security;
+alter table owners enable row level security;

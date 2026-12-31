@@ -62,11 +62,11 @@ Each message loads all of a user's entries. That is fine for thousands of entrie
 - Every event has an id, and an account handles each id once, so a repeated delivery does nothing. Events from an account that was not accepted as a member are ignored.
 - On Cloudflare, a `Phone` object for each number remembers its account and holds invites for numbers that have not joined yet. Undelivered events are retried by an alarm. On Postgres, the `waiting` table holds the invites.
 - The web chat asks `GET /api/updates?after=` for new messages every 5 seconds while the page is open. With WhatsApp these become normal messages, and need an approved template when the person has not written in the last 24 hours.
-- Web numbers are not verified. The account that set the PIN for a number receives its invites. WhatsApp numbers are verified by WhatsApp.
+- Web numbers are not verified. The account that a number opens receives its invites. WhatsApp numbers are verified by WhatsApp.
 
 ## Signing in on the web
 
-- One number opens one account, with a 4-digit PIN (`src/pin.js`). The number and access code come first; the server then asks for a new PIN or the existing one.
-- Only a salted scrypt hash of the PIN is kept: in the `Phone` object on Cloudflare, in the `logins` table on Postgres. After 5 wrong tries the number is locked for 15 minutes, then 1 hour, then 24 hours.
-- Accounts made before PINs existed keep working where they are signed in, and are asked to set a PIN there. A new sign-in never opens an account that has no PIN.
-- `change PIN` and `sign out` are handled by the web page. WhatsApp needs neither.
+- `src/signin.js`: name and mobile number are required, email is optional. Then an OTP is asked.
+- The email opens its account on any number. Without an email, or with a new one, the number opens its account. Both then open the same account.
+- **The OTP is one fixed code (`TEST_OTP`) for testing.** Anyone who knows it can open any account by typing its number or email. Replace it with a real one-time code before real customers use the app.
+- Typing `sign out` in the web chat signs out.

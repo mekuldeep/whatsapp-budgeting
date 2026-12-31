@@ -1,5 +1,5 @@
 import * as backend from './backend.js';
-import { $, esc, el, move, grow, calm, toast, form } from './ui.js';
+import { $, esc, el, move, grow, calm, toast } from './ui.js';
 
 const { api } = backend, wait = ms => new Promise(r => setTimeout(r, ms));
 let me = null, queue = Promise.resolve(), last = '', day = '', tail = null;
@@ -158,7 +158,7 @@ $('mic').onclick = askMic; $('recok').onclick = () => endVoice(true); $('recx').
 
 /* typing and taps */
 $('text').oninput = () => { const on = !!$('text').value.trim(); if ($('go').hidden === !on) return; $('go').hidden = !on; $('mic').hidden = $('cam').hidden = on; move($(on ? 'go' : 'mic').firstElementChild, [{ transform: 'scale(.4)' }, { transform: 'none' }], 180); };
-$('send').onsubmit = e => { e.preventDefault(); const t = $('text').value.trim(); if (!t) return; $('text').value = ''; $('text').oninput(); if (!backend.demo && /^(change|set|reset|new|forgot)( my| the| a)? pin$/i.test(t)) return pinForm(false); if (!backend.demo && /^(sign|log) ?out$/i.test(t)) return signOut().catch(x => toast(x.message)); sendText(t); };
+$('send').onsubmit = e => { e.preventDefault(); const t = $('text').value.trim(); if (!t) return; $('text').value = ''; $('text').oninput(); if (/^(sign|log) ?out$/i.test(t)) return signOut().catch(x => toast(x.message)); sendText(t); };
 document.addEventListener('click', e => {
   const x = e.target.closest('[data-x]'), a = e.target.closest('[data-a]');
   if (x) x.dataset.x === '#bill' ? sampleBill() : sendText(x.dataset.x);
@@ -176,30 +176,21 @@ function sampleBill() {
 }
 
 /* account */
-// Sign in: the number first, then its PIN. A new number chooses one.
-let ask = null; // 'new' or 'pin' once the number is known
-function step(next, used) {
-  ask = next; const fresh = next === 'new', num = $('f-num').value.replace(/\D/g, '').replace(/(.{5})/, '$1 '); $('step1').hidden = !!next; $('step2').hidden = !next; $('join-back').hidden = !next; $('pin2Box').hidden = !fresh; $('f-pin').value = $('f-pin2').value = ''; $('joinForm').querySelector('.err').textContent = '';
-  $('pinLabel').textContent = fresh ? 'Choose a 4-digit PIN' : `PIN for ${num}`; $('pinHint').textContent = fresh ? 'You will need it to open this account again.' : 'Forgot it? Open Hisaab where you are still signed in and type "change PIN".';
-  $('pinNote').hidden = !(fresh && used); $('pinNote').textContent = 'This number has an older account with no PIN. To keep it, open Hisaab where you are still signed in and set a PIN there. Going on here starts a new, empty account.';
-  $('join-go').textContent = fresh ? 'Create account' : next ? 'Sign in' : 'Continue'; (next ? $('f-pin') : $('f-num')).focus();
+// Sign in: name, number and email first, then the OTP.
+let ask = false;
+function step(otp) {
+  ask = otp; $('step1').hidden = otp; $('step2').hidden = $('join-back').hidden = !otp; $('f-otp').value = ''; $('joinForm').querySelector('.err').textContent = ''; $('join-go').textContent = otp ? 'Sign in' : 'Continue';
+  $('otpHint').textContent = backend.demo ? 'This is a practice page. The OTP is 123456.' : `For ${$('f-num').value.trim()}. No SMS is sent yet, so use the test OTP from the team.`; (otp ? $('f-otp') : $('f-name1')).focus();
 }
-$('join-back').onclick = () => step(null);
+$('join-back').onclick = () => step(false);
 $('joinForm').onsubmit = async e => {
   e.preventDefault(); const err = $('joinForm').querySelector('.err'), go = $('join-go'), name = go.textContent; if (go.disabled) return; err.textContent = '';
-  const pin = $('f-pin').value; if (ask && !/^\d{4}$/.test(pin)) return void (err.textContent = 'Type a 4-digit PIN.'); if (ask === 'new' && pin !== $('f-pin2').value) return void (err.textContent = 'The two PINs are not the same.');
+  const otp = $('f-otp').value.trim(); if (ask && !/^\d{6}$/.test(otp)) return void (err.textContent = 'Type the 6-digit OTP.');
   go.disabled = true; go.textContent = 'Please wait…';
-  try { const r = await api('POST', '/api/session', { phone: $('f-num').value, code: $('f-code').value, ...(ask && { pin }) }); go.textContent = name; if (r.next) step(r.next, r.used); else { await start(); step(null); if (!$('chat').hidden) $('text').focus(); } }
-  catch (x) { go.textContent = name; err.textContent = x.message; if (ask) { $('f-pin').value = $('f-pin2').value = ''; $('f-pin').focus(); } } finally { go.disabled = false; }
+  try { const r = await api('POST', '/api/session', { name: $('f-name1').value, phone: $('f-num').value, email: $('f-mail').value, ...(ask && { otp }) }); go.textContent = name; if (r.next) step(true); else { await start(); step(false); if (!$('chat').hidden) $('text').focus(); } }
+  catch (x) { go.textContent = name; err.textContent = x.message; if (ask) { $('f-otp').value = ''; $('f-otp').focus(); } } finally { go.disabled = false; }
 };
 async function signOut() { await api('DELETE', '/api/session', {}); location.reload(); }
-// For someone who is signed in: a first PIN for an older account, or a new PIN.
-function pinForm(first) {
-  form(first ? 'Set a PIN to keep this account' : 'Change your PIN', `${first ? '<p class="sub" style="margin-bottom:14px">With a PIN you can open this same account again on any phone or computer, with all your expenses and family.</p>' : ''}<label>New 4-digit PIN<input id="f-new" class="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" required></label><label>Type it again<input id="f-new2" class="pin" name="pin2" type="password" inputmode="numeric" autocomplete="off" maxlength="4" required></label>`, first ? 'Save PIN' : 'Change PIN', async f => {
-    if (!/^\d{4}$/.test(f.pin.value)) return 'Type a 4-digit PIN.'; if (f.pin.value !== f.pin2.value) return 'The two PINs are not the same.';
-    try { await api('POST', '/api/pin', { pin: f.pin.value }); } catch (e) { if (e.status !== 409) throw e; return e.message + ' Type "sign out" in the chat, then sign in with that PIN.'; } toast('PIN saved. Use it with your number to sign in anywhere.');
-  }); $('dlg').className = '';
-}
 $('useSample').onclick = async () => { await api('POST', '/api/session', { sample: true }); await start(); };
 // Phones slide the keyboard over the page, so the chat shrinks to the part that is still visible.
 const view = window.visualViewport;
@@ -222,14 +213,13 @@ async function look() {
   watch();
 }
 async function start() {
-  me = await api('GET', '/api/me'); document.body.classList.remove('loading'); const on = me.signedIn; $('join').hidden = on; $('chat').hidden = !on; $('codeBox').hidden = !me.needsCode; $('useSample').hidden = !backend.demo;
+  me = await api('GET', '/api/me'); document.body.classList.remove('loading'); const on = me.signedIn; $('join').hidden = on; $('chat').hidden = !on; $('useSample').hidden = !backend.demo;
   if (!on) return;
   last = day = ''; $('thread').replaceChildren();
   for (const h of me.history) {
     if (h.body.type === 'action') { const id = h.body.action, o = [...$('thread').querySelectorAll('.opts')].findLast(x => x.querySelector(`[data-a="${CSS.escape(id)}"]`) || (x.dataset.ids && JSON.parse(x.dataset.ids).includes(id))); if (o) lock(o, o.querySelector(`[data-a="${CSS.escape(id)}"]`) || o.firstChild); }
     if (h.body.type !== 'note') addMine(h.body, h.at); h.replies.forEach(r => addReply(r, h.at)); }
   seen = Math.max(0, ...me.history.map(h => h.seq || 0)); watch();
-  if (me.pin === false && !backend.demo) pinForm(true);
   if (!me.history.length) $('thread').append(el(`<div class="opts starters">${STARTERS.map(t => `<button data-x="${esc(t)}">${esc(t)}</button>`).join('')}</div>`));
   toEnd(); requestAnimationFrame(() => toEnd());
 }

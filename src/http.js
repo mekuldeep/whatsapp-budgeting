@@ -1,12 +1,10 @@
 // The web API, written with the standard Request and Response so that Node (src/server.js) and Cloudflare (src/cloudflare/worker.js) share it.
-import { timingSafeEqual, createHash } from 'node:crypto';
 import { fail } from './service.js';
 
 export const HEADERS = {
   'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(self), microphone=(self), geolocation=()',
 };
-const sha = s => createHash('sha256').update(s).digest();
 export const sessionOf = req => /(?:^|;\s*)hisaab=([\w-]+)/.exec(req.headers.get('cookie') || '')?.[1];
 export const bearerOf = req => /^Bearer ([\w-]+)$/.exec(req.headers.get('authorization') || '')?.[1];
 export const failed = e => {
@@ -20,8 +18,8 @@ async function body(req) {
   try { return JSON.parse(Buffer.concat(parts).toString() || '{}') || {}; } catch { throw fail(400, 'Bad request.'); }
 }
 
-// limiter(ip) -> { allowed, wrong() } slows down guessing of the access code.
-export function createApi({ service, accessCode = '', production = false, limiter }) {
+// limiter(ip) -> { allowed, wrong() } slows down guessing of the OTP.
+export function createApi({ service, production = false, limiter }) {
   const cookie = (v, age) => `hisaab=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${production ? '; Secure' : ''}`;
   const json = (o, extra = {}) => new Response(JSON.stringify(o), { headers: { ...HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store', ...extra } });
   async function pdf(w, req) {
@@ -33,7 +31,7 @@ export function createApi({ service, accessCode = '', production = false, limite
     if (at === 'GET /api/health') return json({ ok: true });
     if (at === 'GET /api/me') {
       const w = await service.whoIs(sessionOf(req), 'session'), me = w && await service.me(w.userId);
-      return json(me ? { signedIn: true, ...me } : { signedIn: false, needsCode: !!accessCode });
+      return json(me ? { signedIn: true, ...me } : { signedIn: false });
     }
     if (at === 'GET /api/updates') { // new messages from family members
       const w = await service.whoIs(sessionOf(req), 'session'); if (!w) throw fail(401, 'Please start again.');
@@ -44,13 +42,8 @@ export function createApi({ service, accessCode = '', production = false, limite
       return pdf(w, req);
     }
     if (at === 'POST /api/session') {
-      const b = await body(req);
-      if (accessCode) {
-        const l = limiter?.(ip);
-        if (l && !l.allowed) throw fail(429, 'Too many tries. Please wait 10 minutes.');
-        if (!timingSafeEqual(sha(String(b.code || '')), sha(accessCode))) { l?.wrong(); throw fail(403, 'That access code is not right.'); }
-      }
-      const r = await service.signIn({ phone: b.phone, pin: b.pin }); // without a PIN this only says what to ask next
+      const b = await body(req), l = limiter?.(ip); if (l && !l.allowed) throw fail(429, 'Too many tries. Please wait 10 minutes.');
+      const r = await service.signIn(b, () => l?.wrong()); // without an OTP this only says what to ask next
       return r.token ? json({ ok: true }, { 'set-cookie': cookie(r.token, 30 * 86400) }) : json(r);
     }
     if (path.startsWith('/api/dashboard')) {
@@ -60,11 +53,10 @@ export function createApi({ service, accessCode = '', production = false, limite
       if (at === 'GET /api/dashboard') return json(await service.dashboard(w));
       if (at === 'POST /api/dashboard') { const b = await body(req); return json(await service.edit(w, b.op, b.data || {})); }
     }
-    if (['POST /api/message', 'POST /api/pin', 'DELETE /api/me', 'DELETE /api/session'].includes(at)) {
+    if (['POST /api/message', 'DELETE /api/me', 'DELETE /api/session'].includes(at)) {
       const b = await body(req), w = await service.whoIs(sessionOf(req), 'session'); // asking for JSON also blocks forms on other sites
       if (!w) throw fail(401, 'Please start again.');
       if (at === 'POST /api/message') return json({ replies: await service.message(w.userId, b) });
-      if (at === 'POST /api/pin') { await service.setPin(w.userId, b.pin); return json({ ok: true }); }
       if (at === 'DELETE /api/me') await service.erase(w.userId); else await service.signOut(sessionOf(req));
       return json({ ok: true }, { 'set-cookie': cookie('', 0) });
     }

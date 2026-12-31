@@ -28,16 +28,15 @@
     <h1>Keep your hisaab by chatting</h1>
     <p>Send what you spend, the way you would message a friend. Hisaab keeps the budget.</p>
     <div id="step1">
-      <label>Mobile number<input id="f-num" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="90000 00000" aria-describedby="numHint" required><small id="numHint">10 digits. No message is sent to it.</small></label>
-      <label id="codeBox" hidden>Team access code<input id="f-code" type="password" autocomplete="off" maxlength="100"></label>
+      <label>Your name<input id="f-name1" autocomplete="name" maxlength="40" required></label>
+      <label>Mobile number<input id="f-num" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="16" placeholder="90000 00000" required></label>
+      <label>Email (optional)<input id="f-mail" type="email" autocomplete="email" maxlength="120" aria-describedby="mailHint"><small id="mailHint">Sign in with the same email or number to open your chat again.</small></label>
     </div>
     <div id="step2" hidden>
-      <p id="pinNote" hidden></p>
-      <label><span id="pinLabel"></span><input id="f-pin" class="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" aria-describedby="pinHint"><small id="pinHint"></small></label>
-      <label id="pin2Box" hidden>Type the PIN again<input id="f-pin2" class="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4"></label>
+      <label>Enter your OTP<input id="f-otp" class="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="otpHint"><small id="otpHint"></small></label>
     </div>
     <p class="err" role="alert"></p>
-    <button class="primary" id="join-go">Continue</button><button type="button" id="join-back" hidden>Use another number</button><button type="button" id="useSample" hidden>Use the sample account</button>
+    <button class="primary" id="join-go">Continue</button><button type="button" id="join-back" hidden>Change my details</button><button type="button" id="useSample" hidden>Use the sample account</button>
   </form>
 </section>
 

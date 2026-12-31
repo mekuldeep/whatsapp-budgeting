@@ -6,7 +6,7 @@ import { metaOf } from '../store.js';
 const KINDS = ['budgets', 'entries', 'transfers'];
 export function objectStore(storage) {
   const q = (s, ...p) => storage.sql.exec(s, ...p).toArray();
-  let ready = false; // tables are made with the account, so a wrong access code leaves nothing behind
+  let ready = false; // tables are made with the account, so a visitor who never signs in leaves nothing behind
   const exists = () => ready || (ready = q("select 1 from sqlite_master where type = 'table' and name = 'account'").length > 0);
   const setup = () => {
     q('create table if not exists account (id text primary key, phone text not null, created_at text not null, lang text not null, meta text not null)');

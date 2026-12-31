@@ -1,7 +1,6 @@
 // All reading and saving in Postgres: turns rows into the engine's state and saves back only what changed.
 // src/cloudflare/store.js does the same jobs on Cloudflare.
 import { newState } from './core/engine.js';
-import { makePin, tryPin } from './pin.js';
 
 const byId = l => new Map(l.map(x => [x.id, x]));
 export async function loadState(q, userId, lock) {
@@ -17,7 +16,7 @@ export async function loadState(q, userId, lock) {
   };
 }
 // Everything about an account that is not in its own table.
-export const metaOf = s => ({ seq: s.seq, undo: s.undo, learned: s.learned, pending: s.pending, family: s.family, shares: s.shares, outbox: s.outbox, seen: s.seen, invites: s.invites, user: { welcomed: s.user.welcomed, name: s.user.name, inv: s.user.inv } });
+export const metaOf = s => ({ seq: s.seq, undo: s.undo, learned: s.learned, pending: s.pending, family: s.family, shares: s.shares, outbox: s.outbox, seen: s.seen, invites: s.invites, user: { welcomed: s.user.welcomed, name: s.user.name, email: s.user.email, inv: s.user.inv } });
 export const snapshot = s => JSON.parse(JSON.stringify({ budgets: s.budgets, entries: s.entries, transfers: s.transfers }));
 
 export async function saveState(q, userId, before, s) {
@@ -74,21 +73,17 @@ export function pgStore(db) {
     finish: (userId, id, replies) => db.query('update messages set replies = $3::jsonb where user_id = $1 and client_id = $2', [userId, id, JSON.stringify(replies)]),
     note: (userId, id, replies) => db.query("insert into messages (user_id, client_id, body, replies) values ($1,$2,'{\"type\":\"note\"}'::jsonb,$3::jsonb) on conflict do nothing", [userId, id, JSON.stringify(replies)]),
     notes: (userId, after) => db.query("select seq::int as seq, replies, created_at as at from messages where user_id = $1 and seq > $2 and body->>'type' = 'note' order by seq limit 50", [userId, after]),
-    // Which account a number opens, and its PIN.
-    numbers: {
-      check: (phone, pin) => db.tx(async q => {
-        const [r] = await q('select account, pin from logins where phone = $1 for update', [phone]); if (!r) { const [u] = await q('select 1 as n from users where phone = $1 limit 1', [phone]); return { state: 'new', used: !!u }; }
-        if (pin === null) return { state: 'pin' }; const out = tryPin(r.pin, pin, Date.now()); await q('update logins set pin = $2::jsonb where phone = $1', [phone, JSON.stringify(r.pin)]); return { ...out, account: out.state === 'ok' ? r.account : undefined };
-      }),
-      claim: async (phone, account, pin, how) => (await db.query(`insert into logins (phone, account, pin) values ($1,$2,$3::jsonb) on conflict (phone) do ${how === 'mine' ? 'update set pin = excluded.pin where logins.account = excluded.account' : 'nothing'} returning phone`, [phone, account, JSON.stringify(makePin(pin))])).length > 0,
-      owns: async (phone, account) => (await db.query('select 1 as n from logins where phone = $1 and account = $2', [phone, account])).length > 0,
+    // Which account a number or an email opens.
+    owners: {
+      find: async key => (await db.query('select account from owners where key = $1', [key]))[0]?.account || null,
+      claim: async (key, account) => (await db.query('insert into owners (key, account) values ($1,$2) on conflict (key) do update set key = excluded.key returning account', [key, account]))[0].account,
     },
-    // How accounts reach each other: the account that has the PIN, or the newest one for numbers without a PIN.
+    // How accounts reach each other.
     net: {
-      find: async phone => (await db.query('select u.id from users u left join logins l on l.account = u.id where u.phone = $1 order by l.account is null, u.created_at desc limit 1', [phone]))[0]?.id || null,
+      find: async phone => (await db.query('select u.id from users u left join owners o on o.account = u.id and o.key = u.phone where u.phone = $1 order by o.account is null, u.created_at desc limit 1', [phone]))[0]?.id || null,
       hold: (phone, ev) => db.query('insert into waiting (phone, id, body) values ($1,$2,$3::jsonb) on conflict do nothing', [phone, ev.id, JSON.stringify(ev)]),
       join: async phone => (await db.query('delete from waiting where phone = $1 returning body', [phone])).map(r => r.body),
-      leave: (phone, account) => db.query('delete from logins where phone = $1 and account = $2', [phone, account]), address: userId => userId, send: null, // on Postgres the service delivers to the other account itself
+      leave: (key, account) => db.query('delete from owners where key = $1 and account = $2', [key, account]), address: userId => userId, send: null, // on Postgres the service delivers to the other account itself
     },
     drop: (userId, id) => db.query('delete from messages where user_id = $1 and client_id = $2', [userId, id]),
     async me(userId) {

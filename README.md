@@ -61,7 +61,7 @@ Any host that runs Node.js works, with any Postgres database. Set these on the h
 | --- | --- |
 | `NODE_ENV` | `production` |
 | `DATABASE_URL` | Your Postgres address |
-| `APP_ACCESS_CODE` | A code of 8 or more characters that testers type to start |
+| `TEST_OTP` | The fixed OTP for signing in, 123456 if empty. For testing only: no SMS is sent, so it does not prove who someone is |
 | `ANTHROPIC_API_KEY`, `SARVAM_API_KEY` | Your AI keys |
 
 Run `npm run migrate` once to create the tables, then `npm start`. The host must serve the site over HTTPS, which sign-in and the microphone need.
@@ -76,6 +76,6 @@ Every push to `server-and-database` runs the tests and, if they pass, puts the a
 
 It needs one repository secret, `CLOUDFLARE_API_TOKEN`, made in Cloudflare with the "Edit Cloudflare Workers" template and limited to the account in `wrangler.jsonc`. Add it on GitHub under Settings > Secrets and variables > Actions.
 
-The app's own secrets stay in Cloudflare, under the app's Settings > Variables and Secrets: `APP_ACCESS_CODE` (needed), `ANTHROPIC_API_KEY` (bills and unclear messages) and `SARVAM_API_KEY` (voice notes). Without the AI keys, Cloudflare's own AI does those jobs within its free daily allowance, and bill totals are always confirmed.
+The app's own secrets stay in Cloudflare, under the app's Settings > Variables and Secrets: `ANTHROPIC_API_KEY` (bills and unclear messages) and `SARVAM_API_KEY` (voice notes). Without the AI keys, Cloudflare's own AI does those jobs within its free daily allowance, and bill totals are always confirmed.
 
 `bash deploy.sh` does the same from your own computer and asks for any missing secrets. `npm run test:cloudflare` tries the Cloudflare version locally.

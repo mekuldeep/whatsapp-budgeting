@@ -7,13 +7,13 @@ import { createApi, HEADERS } from './http.js';
 const FILES = { '/': ['public/index.html', 'text/html'], '/dashboard': ['public/dashboard.html', 'text/html'], '/styles.css': ['public/styles.css', 'text/css'], '/engine.js': ['src/core/engine.js', 'text/javascript'], '/family.js': ['src/core/family.js', 'text/javascript'], '/report.js': ['src/core/report.js', 'text/javascript'] };
 for (const f of ['app', 'backend', 'dashboard', 'link', 'ui']) FILES[`/${f}.js`] = [`public/${f}.js`, 'text/javascript'];
 
-export function createHandler({ service, accessCode = '', production = false }) {
-  const tries = new Map(); // wrong access codes by address
+export function createHandler({ service, production = false }) {
+  const tries = new Map(); // wrong OTPs by address
   const limiter = ip => {
     const t = tries.get(ip), live = t && t.until > Date.now();
     return { allowed: !(live && t.n >= 10), wrong() { if (tries.size > 5000) tries.clear(); tries.set(ip, { n: (live ? t.n : 0) + 1, until: Date.now() + 6e5 }); } };
   };
-  const api = createApi({ service, accessCode, production, limiter });
+  const api = createApi({ service, production, limiter });
   return async (req, res) => {
     try {
       const at = new URL(req.url, 'http://x'), path = at.pathname, f = req.method === 'GET' && Object.hasOwn(FILES, path) && FILES[path];

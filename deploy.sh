@@ -30,19 +30,7 @@ fi
 say "3 of 4  Uploading the app"
 npx wrangler deploy
 
-say "4 of 4  Access code"
-if npx wrangler secret list 2>/dev/null | grep -q '"APP_ACCESS_CODE"'; then
-  echo "An access code is already set."
-else
-  while :; do
-    read -rsp "Make up an access code for you and your team (8 or more characters, hidden while you type): " CODE; echo
-    if [ "${#CODE}" -ge 8 ]; then break; fi
-    echo "That is too short."
-  done
-  printf '%s' "$CODE" | npx wrangler secret put APP_ACCESS_CODE
-  unset CODE
-fi
-say "AI keys (press Enter to skip any)"
+say "4 of 4  AI keys (press Enter to skip any)"
 SET="$(npx wrangler secret list 2>/dev/null || true)"
 add_key() { # name, what it is for
   if grep -q "\"$1\"" <<<"$SET"; then echo "$1 is already set."; return; fi
