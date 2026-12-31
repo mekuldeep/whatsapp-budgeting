@@ -163,7 +163,7 @@ $('mic').onclick = askMic; $('recok').onclick = () => endVoice(true); $('recx').
 
 /* typing and taps */
 $('text').oninput = () => { const on = !!$('text').value.trim(); if ($('go').hidden === !on) return; $('go').hidden = !on; $('mic').hidden = $('cam').hidden = on; move($(on ? 'go' : 'mic').firstElementChild, [{ transform: 'scale(.4)' }, { transform: 'none' }], 180); };
-$('send').onsubmit = e => { e.preventDefault(); const t = $('text').value.trim(); if (!t) return; $('text').value = ''; $('text').oninput(); if (/^(sign|log) ?out$/i.test(t)) return signOut().catch(x => toast(x.message)); sendText(t); };
+$('send').onsubmit = e => { e.preventDefault(); const t = $('text').value.trim(); if (!t) return; $('text').value = ''; $('text').oninput(); if (/^(sign|log) ?(out|off)$/i.test(t)) return askOut(); sendText(t); };
 document.addEventListener('click', e => {
   const x = e.target.closest('[data-x]'), a = e.target.closest('[data-a]');
   if (x) x.dataset.x === '#bill' ? sampleBill() : sendText(x.dataset.x);
@@ -216,6 +216,11 @@ function emailForm() {
   }); $('dlg').className = '';
 }
 async function signOut() { await api('DELETE', '/api/session', {}); location.reload(); }
+function askOut() { // an account with no email cannot be opened again, so it asks for the email first
+  if (me?.email === false && !backend.demo) { emailForm(); return toast('Add your email first, or you cannot open this chat again.'); }
+  form('Log out?', `<p class="sub">${backend.demo ? 'This practice chat will be cleared.' : 'Your chat and expenses stay saved. Sign in with the same email to see them again.'}</p>`, 'Log out', signOut); $('dlg').className = '';
+}
+$('logout').onclick = askOut;
 $('useSample').onclick = async () => { await api('POST', '/api/session', { sample: true }); await start(); };
 // Phones slide the keyboard over the page, so the chat shrinks to the part that is still visible.
 const view = window.visualViewport;

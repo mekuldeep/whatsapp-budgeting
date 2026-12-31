@@ -72,4 +72,4 @@ Each message loads all of a user's entries. That is fine for thousands of entrie
 - The email is proved, so the email opens the account. The number is not proved: one number belongs to one email.
 - A code works once, for 10 minutes and 5 tries. A new one can be asked for after 45 seconds, at most 5 times an hour. Only a salted hash is kept.
 - Accounts made before emails were asked keep working where they are signed in, and are asked there to add an email. A new sign-in never opens such an account.
-- Typing `sign out` in the web chat signs out.
+- **Log out** at the top of the web chat, or typing `log out`, signs out. It is only on the web: WhatsApp has no sign-in.
