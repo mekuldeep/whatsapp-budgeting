@@ -15,7 +15,7 @@ A message goes through the same steps wherever it comes from. The web chat uses 
 | `src/core/engine.js` | Language rules, budget maths and replies; no network or database |
 | `src/core/report.js` | Understands report requests and collects the numbers |
 | `src/report/pdf.js` | Draws the PDF with pdf-lib and fontkit; the Mukta font covers English and Hindi |
-| `src/core/family.js` | Family members, shared expenses, money owed; no network or database |
+| `src/core/family.js` | Splitting with people found by email, requests, invite links, money owed; no network or database |
 | `src/service.js` | Accounts, messages, dashboard changes and limits |
 | `src/http.js` | Web API, shared by Node and Cloudflare |
 | `src/server.js` | Runs the API and pages on Node |
@@ -60,14 +60,15 @@ Each message loads all of a user's entries. That is fine for thousands of entrie
 
 - Each person keeps a separate account. An account never reads another one. It puts events (invite, share, refuse, paid back) in its own `outbox`, and the service delivers them to the other account, which updates its own books and shows a message.
 - Every event has an id, and an account handles each id once, so a repeated delivery does nothing. Events from an account that was not accepted as a member are ignored.
-- On Cloudflare, a `Phone` object for each number remembers its account and holds invites for numbers that have not joined yet. Undelivered events are retried by an alarm. On Postgres, the `waiting` table holds the invites.
+- On Cloudflare, a `Phone` object for each number remembers its account and holds requests for people who have not joined yet, under their email and under the code in their invite link. Undelivered events are retried by an alarm. On Postgres, the `waiting` table holds them.
 - The web chat asks `GET /api/updates?after=` for new messages every 5 seconds while the page is open. With WhatsApp these become normal messages, and need an approved template when the person has not written in the last 24 hours.
-- Web numbers are not verified. The account that a number opens receives its invites. WhatsApp numbers are verified by WhatsApp.
+- People are found by email, which is proved at sign-in. A split with someone who is not connected yet waits in `wait` on that person, the bill stays whole, and the split goes out when they accept. Looking up an email tells only whether it has an account, at most 30 times a day.
+- An invite link is `/#join=` and a code. The code brings the waiting request to whoever signs in after opening the link, so it also works with another email.
 
 ## Signing in on the web
 
 - `src/signin.js`: signing in asks only for the email. Creating an account asks for a name, email and mobile number. Either way a one-time code goes to the email (`src/email.js`: Brevo if its key is set, otherwise a Gmail account over SMTP, otherwise Resend).
-- The email is proved, so the email opens the account. The number is not proved: it only lets family members find the person, and one number belongs to one email.
+- The email is proved, so the email opens the account. The number is not proved: one number belongs to one email.
 - A code works once, for 10 minutes and 5 tries. A new one can be asked for after 45 seconds, at most 5 times an hour. Only a salted hash is kept.
 - Accounts made before emails were asked keep working where they are signed in, and are asked there to add an email. A new sign-in never opens such an account.
 - Typing `sign out` in the web chat signs out.

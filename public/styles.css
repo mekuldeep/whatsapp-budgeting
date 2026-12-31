@@ -79,3 +79,5 @@ dialog h2{font-size:23px;margin-bottom:14px}dialog label,#join label{display:blo
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .linkview{position:fixed;inset:0;overflow-y:auto;background:var(--bg);z-index:4}.linkview .linkbar{align-items:center;padding-block:8px;position:sticky;top:0;z-index:1}.linkview .linkbar button{background:#ffffff1f;border:0;color:#fff}#bar claude-share{--claude-color:#fff;margin-inline-start:auto}
 @media(min-width:900px){#thread{padding-bottom:104px;gap:5px}#composer{padding-bottom:22px}.msg{font-size:18px}.shot img{max-width:320px;max-height:380px}.opts{max-width:380px}.sheet{margin:auto;border-radius:24px;width:440px}}
+
+.copy{display:block;width:100%;margin:8px 0;padding:10px 12px;border:1px solid #ffffff2e;border-radius:12px;background:#ffffff12;color:#7cc7f5;text-align:start;font-size:15px;min-height:44px;overflow-wrap:anywhere}.copy small{display:block;color:var(--soft);font-size:13px;margin-top:2px}

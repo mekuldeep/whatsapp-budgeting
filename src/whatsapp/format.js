@@ -9,8 +9,12 @@ function parts(text, max) { // splits at a line break when a text is too long
 }
 const must = (ok, what) => { if (!ok) throw new Error('WhatsApp does not allow this: ' + what); };
 
-export function toWhatsApp(reply, { to, dashboardUrl, fileId }) { // fileId: a file is uploaded to Meta first, which gives it an id
+export function toWhatsApp(reply, { to, dashboardUrl, siteUrl, fileId }) { // fileId: a file is uploaded to Meta first, which gives it an id
   const wrap = x => ({ messaging_product: 'whatsapp', recipient_type: 'individual', to, ...x }), plain = t => wrap({ type: 'text', text: { body: t, preview_url: false } });
+  if (reply.join) { // the link is in the text, to copy, and the button opens WhatsApp to pick who gets it
+    const url = `${siteUrl}/#join=${reply.join.code}`; reply = { ...reply, text: reply.text.replace('{link}', () => url) }; must(size(reply.text) <= LIMITS.body && !reply.buttons && !reply.list, 'a long invite');
+    return [wrap({ type: 'interactive', interactive: { type: 'cta_url', body: { text: reply.text }, action: { name: 'cta_url', parameters: { display_text: 'Share on WhatsApp', url: 'https://wa.me/?text=' + encodeURIComponent(`${reply.join.text} ${url}`) } } } })];
+  }
   const max = reply.list ? LIMITS.listBody : reply.buttons || reply.link ? LIMITS.body : LIMITS.text, all = parts(reply.text, max), body = { text: all.at(-1) }, before = all.slice(0, -1).map(plain);
   must(body.text.trim(), 'an empty message'); must([reply.buttons, reply.list, reply.link].filter(Boolean).length <= 1, 'two kinds of controls in one message');
   const send = interactive => [...before, wrap({ type: 'interactive', interactive })];
@@ -37,4 +41,4 @@ export function toWhatsApp(reply, { to, dashboardUrl, fileId }) { // fileId: a f
   return all.map(plain);
 }
 // Shown by WhatsApp to someone opening the chat for the first time. Up to 4, each up to 80 characters, no emoji.
-export const ICE_BREAKERS = ['coffee 120', 'Create a Food budget of ₹5,000', 'Add family member', 'help'];
+export const ICE_BREAKERS = ['coffee 120', 'Create a Food budget of ₹5,000', 'Split a bill', 'help'];

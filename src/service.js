@@ -26,7 +26,7 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     if (await store.change(userId, s => ({ ...known(s), tokens: [t.row] }))) return t.value;
     if (!phone) return null;
     await store.createUser(userId === 'me' ? randomUUID() : userId, phone, t.row, clock()); await store.change(userId, known);
-    if (net) for (const ev of await net.join(phone, net.address(userId))) await receive(userId, ev); // invites that were waiting for this number
+    if (net) for (const ev of [...await net.join(phone, net.address(userId)), ...(email ? await net.take('email:' + email) : [])]) await receive(userId, ev); // requests that were waiting for this number or email
     return t.value;
   }
   async function addEmail(userId, b) {
@@ -47,15 +47,31 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
   // Something from another person: it changes this account and shows up in its chat. The same delivery twice does nothing.
   async function receive(userId, ev) {
     let r; try { r = await change(userId, (s, now) => E.receive(s, ev, now)); } catch (e) { if (e.status === 401) return false; throw e; }
-    r = E.compact(r); if (r.length) await store.note(userId, 'note-' + ev.id, r); return true;
+    r = E.compact(r); if (r.length) await store.note(userId, 'note-' + ev.id, r);
+    if (posting.get(userId) > 0 && !busy.has(userId)) await flush(userId); // an accepted request sends the split that waited for it
+    return true;
+  }
+  const emailOwner = async email => (await owners.get('email:' + email))?.account || null;
+  // The person typed the email of someone they are not connected with: the engine continues once it knows whether that email has an account.
+  const withFound = async (userId, r) => (r.find ? [...r.replies, ...await (async () => { const at = await emailOwner(r.find); return change(userId, (s, now) => E.found(s, r.find, at, now)); })()] : r.replies);
+  // Someone opened an invite link and is signed in: the request that waits under its code comes to them.
+  async function join(userId, code) {
+    if (typeof code !== 'string' || !/^[0-9a-f]{16}$/.test(code)) throw fail(400, 'This invite link is not complete.');
+    const me = net.address(userId), evs = await net.take('invite:' + code); for (const ev of evs) { if (ev.account === me) { await net.hold('invite:' + code, ev); throw fail(400, 'This is your own invite link. Share it with the other person.'); } await receive(userId, ev); }
+    return { ok: true };
   }
   // Delivers what this account has for other people. Anything that fails stays in the outbox and goes with the next try.
+  const busy = new Set(); // accounts that are delivering now: something that comes back meanwhile waits for that delivery to end
   async function flush(userId, waiting) {
+    busy.add(userId); let all; try { all = await deliver(userId, waiting); } finally { busy.delete(userId); }
+    return all && !waiting && posting.get(userId) > 0 ? flush(userId) : all;
+  }
+  async function deliver(userId, waiting) {
     if (!net || (!waiting && posting.get(userId) === 0)) return true; const list = waiting || (await store.load(userId))?.outbox || [], done = []; if (!list.length) return true;
-    const me = net.address(userId), phone = (await store.load(userId))?.user.phone;
+    const me = net.address(userId), { phone, email } = (await store.load(userId))?.user || {};
     for (const { to, ...rest } of list) {
-      const ev = { ...rest, account: me, phone };
-      try { const at = to.account || await net.find(to.phone); if (at) await (net.send ? net.send(at, ev) : receive(at, ev)); else await net.hold(to.phone, ev); done.push(ev.id); } catch (e) { console.error('Family message not delivered yet:', e.message); break; }
+      const ev = { ...rest, account: me, phone, email };
+      try { const at = to.account || (to.email ? await emailOwner(to.email) : await net.find(to.phone)); if (at) await (net.send ? net.send(at, ev) : receive(at, ev)); else if (to.email) { await net.hold('email:' + to.email, ev); await net.hold('invite:' + ev.code, ev); } else await net.hold(to.phone, ev); done.push(ev.id); } catch (e) { console.error('Family message not delivered yet:', e.message); break; }
     }
     if (done.length) await store.change(userId, s => { s.outbox = s.outbox.filter(x => !done.includes(x.id)); posting.set(userId, s.outbox.length); return { out: null, tokens: [] }; });
     return done.length === list.length;
@@ -77,7 +93,7 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     if (m.type === 'action') return change(userId, s => E.handleAction(s, m.action, now).replies);
     if (m.type === 'text') {
       const r = await change(userId, s => ({ ...E.handleText(s, m.text, now), state: structuredClone(s) }));
-      if (!r.needAI) return r.replies;
+      if (!r.needAI) return withFound(userId, r);
       try { await takeAI(userId, 'text'); const it = await ai.text(r.state, m.text, now); if (r.useful && ['unknown', 'offtopic', 'chat'].includes(it.intent)) return [...r.replies, r.fallback]; return [...r.replies, ...(await change(userId, s => E.handleIntent(s, it, now).replies))]; }
       catch (e) { if (e.status) throw e; const f = aiReply(e, 'text'); return [...r.replies, f.text && !r.useful ? f : r.fallback]; }
     }
@@ -88,7 +104,7 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     if (!it.heard) return [{ text: 'I could not hear that clearly. Please try again.' }];
     // What was heard goes through the same rules as typed text, so it can answer a question the bot just asked.
     const said = { text: `“${it.heard.replace(/[*“”]/g, '')}”` };
-    const r = await change(userId, s => { const x = E.handleText(s, it.heard, now, 'voice'); return { ...x, state: structuredClone(s) }; }), out = [said, ...r.replies];
+    const r = await change(userId, s => { const x = E.handleText(s, it.heard, now, 'voice'); return { ...x, state: structuredClone(s) }; }), out = [said, ...await withFound(userId, r)];
     if (!r.needAI) return out;
     try {
       if (it.heardOnly) { await takeAI(userId, 'text'); it = await ai.text(r.state, it.heard, now); }
@@ -145,5 +161,5 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
   }
   const signOut = value => store.dropToken(hash(String(value)));
   const auth = createSignIn({ owners, codes, send, open, newId: randomUUID });
-  return { signIn: auth.signIn, addEmail, open, whoIs, message, receive, flush, updates, posting, me, report, dashboard, edit, erase, signOut };
+  return { signIn: auth.signIn, addEmail, join, open, whoIs, message, receive, flush, updates, posting, me, report, dashboard, edit, erase, signOut };
 }

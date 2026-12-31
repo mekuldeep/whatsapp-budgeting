@@ -2,28 +2,46 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../src/core/engine.js';
 import { toWhatsApp } from '../src/whatsapp/format.js';
-const now = new Date(2026, 11, 29, 12), RP = '9812345678', BP = '9856476548';
-// Two separate accounts and the post between them, as the service does it.
-function pair() {
-  const mk = (id, phone) => Object.assign(E.newState(id, now), { user: { id, phone, welcomed: true } }), a = mk('A', RP), b = mk('B', BP), inbox = { A: [], B: [] };
-  const ok = r => { for (const x of [...(r.replies || r)]) toWhatsApp(x, { to: 'x', dashboardUrl: 'https://x' }); return r; };
-  const carry = () => { for (let n = 0; n < 5; n++) for (const [s, o, phone] of [[a, b, RP], [b, a, BP]]) for (const { to, ...ev } of s.outbox.splice(0)) { assert.ok(to.account === o.user.id || to.phone === o.user.phone); inbox[o.user.id].push(...ok(E.receive(o, { ...ev, account: s.user.id, phone }, now))); } };
-  const T = (s, m) => { const r = ok(E.handleText(s, m, now)); carry(); return r.replies.map(x => x.text).join('\n'); };
+const now = new Date(2026, 11, 29, 12), RP = '9812345678', BP = '9856476548', RM = 'rahul@example.com', BM = 'bhai@example.com';
+// Two separate accounts and the post between them, as the service does it. joined: whether the second person has an account yet.
+function pair(joined = true, name) {
+  const mk = (id, phone, email, n) => Object.assign(E.newState(id, now), { user: { id, phone, email, name: n, welcomed: true } }), a = mk('A', RP, RM, name), b = mk('B', BP, BM, 'Amit'), inbox = { A: [], B: [] }, held = [];
+  const ok = r => { for (const x of [...(r.replies || r)]) toWhatsApp(x, { to: 'x', dashboardUrl: 'https://x', siteUrl: 'https://x' }); return r; };
+  const carry = () => { for (let n = 0; n < 5; n++) for (const [s, o, phone, email] of [[a, b, RP, RM], [b, a, BP, BM]]) for (const { to, ...ev } of s.outbox.splice(0)) { if (to.email && !joined) { held.push({ ...ev, account: s.user.id, phone, email }); continue; } assert.ok(to.account === o.user.id || to.email === o.user.email); inbox[o.user.id].push(...ok(E.receive(o, { ...ev, account: s.user.id, phone, email }, now))); } };
+  const find = (s, r) => (r.find ? { replies: [...r.replies, ...ok(E.found(s, r.find, r.find === BM && joined ? 'B' : r.find === RM ? 'A' : null, now))] } : r), join = () => { joined = true; for (const ev of held.splice(0)) inbox.B.push(...ok(E.receive(b, ev, now))); carry(); };
   const press = (s, title, r) => { const b2 = r.buttons?.find(x => x.title === title) || r.list?.find(x => x.title === title); assert.ok(b2, `no ${title} in ${JSON.stringify(r)}`); const x = ok(E.handleAction(s, b2.id, now)); carry(); return x.replies; };
-  return { a, b, inbox, T, press, last: k => inbox[k].at(-1), say: (s, m) => { const r = ok(E.handleText(s, m, now)); carry(); return r.replies; } };
+  return { a, b, inbox, press, join, held, last: k => inbox[k].at(-1), say: (s, m) => { const r = find(s, ok(E.handleText(s, m, now))); carry(); return r.replies; } };
 }
-function connected() { const p = pair(), { a, b, say, press, last } = p; say(a, 'add my brother 9856476548 in this chat'); const r = say(a, 'rahul'); press(a, 'Send invite', r.at(-1)); press(b, 'Accept', last('B')); return p; }
+function connected() { const p = pair(), { a, b, say, press, last } = p; say(a, 'add my brother ' + BM); const r = say(a, 'rahul'); press(a, 'Send request', r.at(-1)); press(b, 'Accept', last('B')); return p; }
 
-test('adding a member: number, name, invite, accept', () => {
-  const { a, b, say, press, last, inbox } = pair(); let r = say(a, 'add my brother 9856476548 in this chat'); assert.match(r[0].text, /What is your name\? Brother will see it/); r = say(a, 'rahul'); assert.match(r[0].text, /Invite \*Brother\* \(98564 76548\)/);
-  assert.equal(inbox.B.length, 0); r = press(a, 'Send invite', r[0]); assert.match(r[0].text, /Invite sent to \*Brother\*/); assert.match(last('B').text, /\*Rahul\* \(98123 45678\) wants to add you/);
-  assert.match(say(a, 'send 50 percent to bhai')[0].text, /not accepted|Which expense/); press(b, 'Accept', last('B')); assert.match(last('A').text, /\*Brother\* accepted/); assert.equal(a.family[0].status, 'active'); assert.equal(b.family[0].name, 'Rahul');
-  assert.match(press(b, 'Accept', inbox.B[0])[0].text, /no longer active/); assert.equal(b.family.length, 1); assert.match(say(a, 'add bhai 98564-76548')[0].text, /already in your family/); assert.match(say(a, 'add my sister 9812345678')[0].text, /your own number/);
+test('adding a person by email, without a bill', () => {
+  const { a, b, say, press, last, inbox } = pair(); let r = say(a, 'add my brother'); assert.match(r[0].text, /What is Brother's email\?/); assert.match(say(a, 'bhai@')[0].text, /does not look right/); assert.match(say(a, '98564 76548')[0].text, /need their email, not their number/); assert.match(say(a, RM)[0].text, /your own email/);
+  r = say(a, BM.toUpperCase()); assert.match(r[0].text, /What is your name/); r = say(a, 'rahul'); assert.match(r[0].text, /\*Brother\* is on Hisaab. Send a request/); assert.equal(inbox.B.length, 0);
+  r = press(a, 'Send request', r[0]); assert.match(r[0].text, /Request sent to \*Brother\*/); assert.match(last('B').text, /\*Rahul\* \(rahul@example.com\) wants to connect with you/); press(b, 'Accept', last('B')); assert.match(last('A').text, /\*Brother\* accepted/); assert.equal(a.family[0].status, 'active'); assert.equal(b.family[0].name, 'Rahul');
+  assert.match(press(b, 'Accept', inbox.B[0])[0].text, /no longer active/); assert.equal(b.family.length, 1); assert.match(say(a, 'add ' + BM)[0].text, /already connected with Brother/);
+  const q = pair(true, 'Rahul'); r = q.say(q.a, 'add someone ' + BM); q.say(q.a, 'yes'); q.press(q.b, 'Decline', q.last('B')); assert.match(q.last('A').text, /declined your request/); assert.equal(q.a.family.length, 0); assert.equal(q.b.family.length, 0); q.say(q.a, 'family'); q.press(q.a, 'Split a bill', q.say(q.a, 'family')[0]); q.say(q.a, 'cancel'); assert.equal(q.a.pending, null);
 });
-test('adding step by step, wrong numbers, and declining', () => {
-  const { a, b, say, press, last } = pair(); let r = say(a, 'add family member'); assert.match(r[0].text, /Type their name and WhatsApp number/); assert.match(say(a, '98564')[0].text, /does not look right/); r = say(a, 'Priya'); assert.match(r[0].text, /Priya's 10-digit/); r = say(a, '+91 98564 76548'); r = say(a, 'Rahul'); assert.match(r[0].text, /Invite \*Priya\*/);
-  say(a, 'yes'); press(b, 'Decline', last('B')); assert.match(last('A').text, /Priya declined/); assert.equal(a.family.length, 0); assert.equal(b.family.length, 0); say(a, 'add family member'); say(a, 'cancel'); assert.equal(a.pending, null);
-  say(a, 'add family member'); say(a, 'coffee 120'); assert.equal(a.entries.length, 1);
+test('splitting with an email that has an account but is not connected', () => {
+  const { a, b, say, press, last } = pair(true, 'Rahul'); for (const name of ['Food', 'Travel']) E.saveBudget(a, { name, amount: 9000 }, now); let r = say(a, 'dinner 800 upi'); r = press(a, 'Split', r[0]); assert.match(r[0].text, /Who do you want to split it with\? Type their email/); r = say(a, BM); assert.match(r[0].text, /Dinner: ₹800\*\nHow much is bhai@example.com's part/); r = press(a, 'Half', r[0]); assert.match(r[0].text, /is on Hisaab, but you are not connected yet/); assert.equal(b.invites.length, 0);
+  r = press(a, 'Send request', r[0]); assert.match(r[0].text, /Request sent to \*bhai\*[\s\S]*when they accept/); assert.equal(a.entries[0].amount, 800); assert.equal(b.entries.length, 0); assert.match(last('B').text, /\*Rahul\* \(rahul@example.com\) wants to split a bill with you: dinner\nYour part: \*₹400\* of ₹800/);
+  r = say(a, 'taxi 200 upi'); r = press(a, 'Split', r[0]); assert.deepEqual(r[0].list.map(x => x.title), ['bhai', '+ Someone new']); r = press(a, 'bhai', r[0]); r = press(a, 'Full amount', r[0]); assert.match(r[0].text, /has not accepted your request yet. Send this when they do/); press(a, 'Yes, send', r[0]); assert.equal(b.entries.length, 0);
+  press(b, 'Accept', last('B')); assert.match(last('A').text, /\*Amit\* accepted your request.\nYour split of \*₹400\* for dinner is sent.\nYour split of \*₹200\* for taxi is sent.\nAmit: owes you ₹600/); assert.deepEqual(b.entries.map(e => e.amount), [400, 200]); assert.deepEqual(a.entries.map(e => e.amount), [400]); assert.equal(b.family[0].bal, -600);
+  r = say(a, 'lunch 100 upi'); r = press(a, 'Split', r[0]); r = say(a, BM); r = press(a, 'Half', r[0]); assert.match(r[0].text, /Send this to Amit\?/); press(a, 'Yes, send', r[0]); assert.equal(b.entries.at(-1).amount, 50); // now connected: it goes at once
+});
+test('splitting with an email that is not on Hisaab gives an invite link', () => {
+  const p = pair(false, 'Rahul'), { a, b, say, press, last, held } = p; let r = say(a, 'split 1000 dinner with Priya ' + BM); assert.match(r[0].text, /Priya's part: \*₹500\*[\s\S]*Priya is not on Hisaab yet. Get a link/); assert.equal(a.entries.length, 0); r = press(a, 'Get invite link', r[0]); assert.match(r[0].text, /\*Priya\* is not on Hisaab yet. Share this link to invite them:\n\{link\}/); assert.match(r[0].join.code, /^[0-9a-f]{16}$/); assert.equal(a.entries[0].amount, 1000); assert.equal(held.length, 1); assert.equal(held[0].code, r[0].join.code);
+  assert.match(say(a, 'family')[0].text, /\*Priya\* \(bhai@example.com\)\nInvite link not used yet/); assert.equal(say(a, 'add ' + BM)[0].join.code, r[0].join.code); // asking again gives the same link
+  p.join(); assert.match(last('B').text, /wants to split a bill with you: dinner/); press(b, 'Accept', last('B')); assert.equal(b.entries[0].amount, 500); assert.equal(a.entries[0].amount, 500); assert.match(last('A').text, /\*Priya\* accepted/);
+  const w = toWhatsApp(r[0], { to: 'x', siteUrl: 'https://h.example' })[0].interactive; assert.equal(w.type, 'cta_url'); assert.ok(w.body.text.includes('https://h.example/#join=' + r[0].join.code)); assert.ok(!w.body.text.includes('{link}')); assert.match(w.action.parameters.url, /^https:\/\/wa\.me\/\?text=/);
+  const q = pair(false, 'Rahul'); r = q.say(q.a, 'add ' + BM); assert.ok(r[0].join); assert.match(r[0].text, /Share this link/);
+});
+test('a waiting split is dropped when the bill changes, the person is removed, or they decline', () => {
+  const start = () => { const p = pair(true, 'Rahul'); p.say(p.a, 'dinner 800 upi'); p.say(p.a, 'split dinner with ' + BM); p.say(p.a, 'yes'); assert.equal(p.a.family[0].wait.length, 1); return p; };
+  let p = start(); p.a.entries = []; p.press(p.b, 'Accept', p.last('B')); assert.match(p.last('A').text, /accepted[\s\S]*was not sent, because/); assert.equal(p.b.entries.length, 0); assert.equal(p.a.family[0].bal, 0);
+  p = start(); p.press(p.b, 'Decline', p.last('B')); assert.match(p.last('A').text, /declined your request. Your bill has not changed/); assert.equal(p.a.entries[0].amount, 800);
+  p = start(); p.say(p.a, 'remove bhai'); p.say(p.a, 'yes'); assert.equal(p.a.family.length, 0); p.press(p.b, 'Accept', p.last('B')); assert.equal(p.b.family.length, 0); assert.equal(p.b.entries.length, 0); // nobody is left half connected
+  p = start(); p.say(p.b, 'add ' + RM); p.say(p.b, 'yes'); p.press(p.b, 'Accept', p.inbox.B[0]); assert.equal(p.a.family.length, 1); assert.equal(p.b.family.length, 1); assert.equal(p.b.entries[0].amount, 400); // both asked each other
+  const s = pair(true, 'Rahul'); for (let i = 0; i < 30; i++) { E.handleText(s.a, 'add someone', now); E.found(s.a, E.handleText(s.a, `x${i}@example.org`, now).find, null, now); s.a.family = []; s.a.outbox = []; } s.say(s.a, 'add someone'); assert.match(s.say(s.a, 'y@example.org')[0].text, /many emails today/);
 });
 test('sharing half, with a message, and who owes whom', () => {
   const { a, b, say, press, last } = connected(); say(a, 'electricity bill 5000'); let r = say(a, 'send 50 percent to bhai, message: please pay by Friday'); assert.match(r[0].text, /Electricity Bill: ₹5,000\*\nYour part: ₹2,500\nBrother's part: \*₹2,500\*\nMessage: “please pay by Friday”\n\nSend this to Brother\?/); assert.equal(a.entries[0].amount, 5000);
@@ -45,14 +63,14 @@ test('not mine, undo, and repeats keep both books right', () => {
   const ev = { id: 'same-event', type: 'share', account: 'A', name: 'Rahul', share: 's1', item: 'x', cat: 'Food', amount: 10, total: 20 }; assert.equal(E.receive(b, ev, now).length, 1); assert.equal(E.receive(b, ev, now).length, 0); assert.equal(b.entries.length, 1); say(b, 'undo'); assert.equal(b.entries.length, 0); assert.equal(b.family[0].bal, 0);
 });
 test('strangers cannot reach an account, and an open question survives', () => {
-  const { a, b, say } = connected(); for (const type of ['share', 'note', 'claim', 'settled', 'refuse', 'left', 'accepted']) assert.deepEqual(E.receive(b, { id: 'z' + type, type, account: 'C', name: 'X', amount: 5, total: 5, note: 'hi', code: 'nope' }, now), []); assert.equal(b.entries.length, 0);
+  const { a, b, say } = connected(); for (const type of ['share', 'note', 'claim', 'settled', 'refuse', 'left', 'accepted']) assert.deepEqual(E.receive(b, { id: 'z' + type, type, account: 'C', name: 'X', amount: 5, total: 5, note: 'hi', code: 'nope' }, now), []); assert.equal(b.entries.length, 0); b.outbox = [];
   say(b, 'create a Gym budget'); say(a, 'dinner 200 upi'); say(a, 'send 50% to bhai'); say(a, 'yes'); say(b, '900'); assert.equal(E.findBudget(b, 'Gym').amount, 900);
-  say(b, 'mute rahul'); const n = say(a, 'family'); assert.match(n[0].text, /\*Brother\* \(98564 76548\)\nConnected, owes you ₹100/); assert.match(say(a, 'remove bhai')[0].text, /^Do you want to remove \*Brother\*\?\nBrother still owes you ₹100. That record will be deleted\.$/); say(a, 'yes'); assert.equal(a.family.length, 0); assert.equal(b.family.length, 0); assert.equal(b.entries.length, 1);
+  say(b, 'mute rahul'); const n = say(a, 'family'); assert.match(n[0].text, /\*Brother\* \(bhai@example.com\)\nConnected, owes you ₹100/); assert.match(say(a, 'remove bhai')[0].text, /^Do you want to remove \*Brother\*\?\nBrother still owes you ₹100. That record will be deleted\.$/); say(a, 'yes'); assert.equal(a.family.length, 0); assert.equal(b.family.length, 0); assert.equal(b.entries.length, 1);
 });
 test('ordinary messages are still ordinary', () => {
   const { a, say } = connected(); for (const m of ['sent 1000 to bhai', 'paid 500 to rahul', 'add 120 to coffee', 'gave 100 to mom', 'gift for brother 700', 'family dinner 900']) { const n = a.entries.length; say(a, m); assert.equal(a.entries.length, n + 1, m); say(a, 'no thanks'); }
   const s = E.newState('x', now); for (const m of ['add a Food budget of 5000', 'move 500 from Food to Trip', 'show all upi payments', 'delete all budgets']) { E.handleText(s, m, now); assert.ok(!/^fam/.test(s.pending?.type || ''), m); }
-  const r = E.handleText(E.newState('y', now), 'split 50% with bhai', now); assert.match(r.replies.at(-1).text, /Add them to your family first/);
+  const r = E.handleText(E.newState('y', now), 'split 50% with bhai', now); assert.match(r.replies.at(-1).text, /not connected with you yet. What is Bhai's email|not connected with you yet/);
 });
 
 test('a send or split message is never saved as an expense, and asks for what is missing', () => {
@@ -61,18 +79,18 @@ test('a send or split message is never saved as an expense, and asks for what is
     const { a, b, say, press, n } = setup(), r = say(a, m); assert.match(r[0].text, /: ₹8,000\*[\s\S]*Brother[\s\S]*₹4,000/, m); assert.equal(a.entries.length, n, m); assert.equal(b.entries.length, 0); const x = press(a, r[0].buttons[0].title, r[0]); assert.match(x[0].text, /Sent to Brother|Brother ko bhej diya/); assert.equal(a.entries.length, n + 1); assert.equal(a.entries.at(-1).amount, 4000, m); assert.equal(b.entries[0].amount, 4000, m); assert.ok(!/send|8000|bhejo/.test(a.entries.at(-1).item), a.entries.at(-1).item);
   }
   let p = setup('dinner 5000 upi'), r = p.say(p.a, 'got it send 4000 to bhai'); assert.match(r[0].text, /Dinner: ₹5,000/); r = p.press(p.a, 'Another expense', r[0]); assert.match(r[0].text, /Which expense is this ₹4,000 for/); assert.deepEqual(r[0].list.map(x => x.title), ['Dinner', '+ New expense']); assert.equal(p.a.entries.length, p.n);
-  p = setup(); r = p.say(p.a, '8000 electricity bill send 4K to kuldeep'); assert.match(r[0].text, /\*Kuldeep\* is not in your family list. Who do you want to split it with/); r = p.press(p.a, 'Brother', r[0]); assert.match(r[0].text, /Electricity Bill: ₹8,000/); assert.equal(p.a.entries.length, p.n);
+  p = setup(); r = p.say(p.a, '8000 electricity bill send 4K to kuldeep'); assert.match(r[0].text, /\*Kuldeep\* is not connected with you yet. Type their email, or choose someone/); r = p.press(p.a, 'Brother', r[0]); assert.match(r[0].text, /Electricity Bill: ₹8,000/); assert.equal(p.a.entries.length, p.n);
   p = setup(); r = p.say(p.a, 'send 4000 of gym to bhai'); assert.match(r[0].text, /What was the total/); r = p.say(p.a, '9000'); assert.match(r[0].text, /Gym: ₹9,000\*\nYour part: ₹5,000/); p.say(p.a, 'yes'); assert.equal(p.b.entries[0].amount, 4000);
   p = setup(); E.saveBudget(p.a, { name: 'Coffee', amount: 5000 }, now); E.saveBudget(p.a, { name: 'Trip', amount: 5000 }, now); r = p.say(p.a, 'send 500 from Coffee to Trip'); assert.match(r[0].text, /Move \*₹500\* from Coffee to Trip/);
 });
 test('splitting with buttons only', () => {
-  const { a, b, say, press, last } = connected(); let r = say(a, 'dinner 1000 upi'); a.pending = null; E.saveBudget(a, { name: 'Food', amount: 5000 }, now); r = say(a, 'lunch 800 upi'); assert.deepEqual(r[0].buttons.map(x => x.title), ['Undo', 'Change budget', 'Split with family']);
-  r = press(a, 'Split with family', r[0]); assert.match(r[0].text, /Lunch: ₹800\*\nHow much is Brother's part/); r = press(a, 'Half', r[0]); assert.match(r[0].text, /Send this to Brother/); press(a, 'Yes, send', r[0]); assert.equal(b.entries[0].amount, 400); assert.match(last('B').text, /shared an expense with you: lunch/);
-  r = say(a, 'split'); assert.match(r[0].text, /Which expense do you want to split/); r = press(a, 'Dinner', r[0]); r = say(a, '30%'); say(a, 'yes'); assert.equal(b.entries[1].amount, 300); r = say(a, 'i want to split'); r = press(a, '+ New expense', r[0]); r = say(a, 'taxi 600'); r = press(a, 'Full amount', r[0]); press(a, 'Yes, send', r[0]); assert.equal(b.entries[2].amount, 600);
-  const s = E.newState('n', now); assert.match(E.handleText(s, 'split', now).replies.at(-1).text, /family first/); for (const m of ['split ac 30000', 'share market 5000']) { E.handleText(s, m, now); assert.match(s.entries.at(-1).item, /ac|market/); }
+  const { a, b, say, press, last } = connected(); let r = say(a, 'dinner 1000 upi'); a.pending = null; E.saveBudget(a, { name: 'Food', amount: 5000 }, now); r = say(a, 'lunch 800 upi'); assert.deepEqual(r[0].buttons.map(x => x.title), ['Undo', 'Change budget', 'Split']);
+  r = press(a, 'Split', r[0]); r = press(a, 'Brother', r[0]); assert.match(r[0].text, /Lunch: ₹800\*\nHow much is Brother's part/); r = press(a, 'Half', r[0]); assert.match(r[0].text, /Send this to Brother/); press(a, 'Yes, send', r[0]); assert.equal(b.entries[0].amount, 400); assert.match(last('B').text, /shared an expense with you: lunch/);
+  r = say(a, 'split'); assert.match(r[0].text, /Which expense do you want to split/); r = press(a, 'Dinner', r[0]); r = press(a, 'Brother', r[0]); r = say(a, '30%'); say(a, 'yes'); assert.equal(b.entries[1].amount, 300); r = say(a, 'i want to split'); r = press(a, '+ New expense', r[0]); r = say(a, 'taxi 600'); r = press(a, 'Brother', r[0]); r = press(a, 'Full amount', r[0]); press(a, 'Yes, send', r[0]); assert.equal(b.entries[2].amount, 600);
+  const s = E.newState('n', now); assert.match(E.handleText(s, 'split', now).replies.at(-1).text, /Type its name and total/); for (const m of ['split ac 30000', 'share market 5000']) { E.handleText(s, m, now); assert.match(s.entries.at(-1).item, /ac|market/); }
 });
 
 test('asking who is connected shows the member list', () => {
-  const { a, say } = connected(); for (const m of ['tell me all connected family member', 'all members', 'family', 'show my family members', 'who is connected', 'how can i check all connected members', 'mere family members dikhao', 'kaun kaun juda hai', 'परिवार दिखाओ']) assert.match(say(a, m)[0].text, /\*Brother\* \(98564 76548\)\n(Connected|Juda hua|जुड़े हुए)/, m);
+  const { a, say } = connected(); for (const m of ['tell me all connected family member', 'all members', 'family', 'show my family members', 'who is connected', 'how can i check all connected members', 'mere family members dikhao', 'kaun kaun juda hai', 'परिवार दिखाओ']) assert.match(say(a, m)[0].text, /\*Brother\* \(bhai@example.com\)\n(Connected|Juda hua|जुड़े हुए)/, m);
   const n = a.entries.length; say(a, 'family dinner 900'); assert.equal(a.entries.length, n + 1); a.pending = null; const r = say(a, 'remove bhai'); assert.deepEqual(r[0].buttons.map(b => b.title), ['Yes, remove', 'No, keep']); say(a, 'no'); assert.equal(a.family.length, 1);
 });

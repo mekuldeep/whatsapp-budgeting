@@ -44,8 +44,8 @@ const label = (name, r) => ({ ...r, text: `(What ${name} sees)\n${r.text}`, butt
 function family() {
   const out = [];
   for (let n = 0; n < 6 && state.outbox?.length; n++) for (const { to, ...ev } of state.outbox.splice(0)) {
-    const phone = to.phone || String(to.account).replace('demo-', ''), account = 'demo-' + phone, f = state.family.find(x => x.phone === phone), name = f?.name || 'They', back = b => out.push(...E.receive(state, { id: crypto.randomUUID(), account, phone, name, ...b }, now()));
-    const seen = { invite: `${ev.name} (${state.user.phone || state.user.id}) wants to add you to their family. [Accept] [Decline]`, share: `*${ev.name}* shared an expense with you: ${ev.item}\nYour part: *${E.rupees(ev.amount || 0)}* of ${E.rupees(ev.total || 0)}${ev.note ? `\n${ev.name} says: “${ev.note}”` : ''}`, note: `*${ev.name}*: “${ev.note}”` }[ev.type];
+    const email = to.email || String(to.account).replace('demo-', ''), account = 'demo-' + email, f = state.family.find(x => x.email === email), name = f?.name || 'They', back = b => out.push(...E.receive(state, { id: crypto.randomUUID(), account, email, name, ...b }, now()));
+    const seen = { invite: `${ev.name} wants to ${ev.split ? 'split a bill' : 'connect'} with you. [Accept] [Decline]`, share: `*${ev.name}* shared an expense with you: ${ev.item}\nYour part: *${E.rupees(ev.amount || 0)}* of ${E.rupees(ev.total || 0)}${ev.note ? `\n${ev.name} says: “${ev.note}”` : ''}`, note: `*${ev.name}*: “${ev.note}”` }[ev.type];
     if (seen) out.push(label(name, { text: seen }));
     if (ev.type === 'invite') back({ type: 'accepted', code: ev.code, name: '' }); else if (ev.type === 'claim') back({ type: 'settled', amount: ev.amount });
   }
@@ -57,6 +57,7 @@ async function handle(m) {
     try { const x = await ask(E.billPrompt(state, now()), [new Blob([Uint8Array.from(atob(m.data), c => c.charCodeAt(0))], { type: m.mime })]); return E.cleanIntent(x).intent === 'bill' ? E.handleIntent(state, x, now(), 'bill').replies : [{ text: 'That does not look like a bill. Send a clearer photo, or type it, such as "dinner 450".' }]; } catch (e) { return [{ text: why(e, true) }]; }
   }
   const text = m.type === 'audio' ? m.heard : m.text, r = E.handleText(state, text, now(), m.type === 'audio' ? 'voice' : 'text'), out = [...(m.type === 'audio' ? [{ text: `“${text.replace(/[*“”]/g, '')}”` }] : []), ...r.replies];
+  if (r.find) return [...out, ...E.found(state, r.find, 'demo-' + r.find, now())];
   if (!r.needAI) return out;
   try { return [...out, ...E.handleIntent(state, await ask(E.textPrompt(state, text, now())), now(), m.type === 'audio' ? 'voice' : 'text').replies]; } catch (e) { const t = why(e); return [...out, t && !r.useful ? { text: t } : r.fallback]; }
 }

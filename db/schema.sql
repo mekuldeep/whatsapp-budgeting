@@ -47,7 +47,7 @@ create table if not exists owners ( -- web sign-in: the account that a number, o
 create table if not exists codes ( -- one-time sign-in codes: a salted hash, wrong tries and when codes were sent
   email text primary key, body jsonb not null default '{}'
 );
-create table if not exists waiting ( -- family invites for a number that has no account yet
+create table if not exists waiting ( -- requests for someone with no account yet. phone holds a number, "email:" and an address, or "invite:" and a link's code
   phone text not null, id text not null, body jsonb not null, at timestamptz not null default now(), primary key (phone, id)
 );
 create table if not exists tokens (      -- only a hash is stored, so a leaked table opens nothing

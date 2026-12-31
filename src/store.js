@@ -91,6 +91,7 @@ export function pgStore(db) {
       find: async phone => (await db.query('select u.id from users u left join owners o on o.account = u.id and o.key = u.phone where u.phone = $1 order by o.account is null, u.created_at desc limit 1', [phone]))[0]?.id || null,
       hold: (phone, ev) => db.query('insert into waiting (phone, id, body) values ($1,$2,$3::jsonb) on conflict do nothing', [phone, ev.id, JSON.stringify(ev)]),
       join: async phone => (await db.query('delete from waiting where phone = $1 returning body', [phone])).map(r => r.body),
+      take: async key => (await db.query('delete from waiting where phone = $1 returning body', [key])).map(r => r.body),
       leave: (key, account) => db.query('delete from owners where key = $1 and account = $2', [key, account]), address: userId => userId, send: null, // on Postgres the service delivers to the other account itself
     },
     drop: (userId, id) => db.query('delete from messages where user_id = $1 and client_id = $2', [userId, id]),

@@ -40,7 +40,7 @@ export class Account extends DurableObject {
   waiting() { if (this.service.posting.get('me') === 0) return false; try { return this.store.load()?.outbox?.length > 0; } catch { return false; } }
   async alarm() { if (this.waiting() && !(await this.service.flush('me'))) await this.ctx.storage.setAlarm(Date.now() + 10 * 60000); }
 }
-// One small object for each phone number, and for each email ("email:" and the address): which account it opens, and invites waiting for it.
+// One small object for each phone number, for each email ("email:" and the address) and for each invite link ("invite:" and its code): which account it opens, and requests waiting for it.
 export class Phone extends DurableObject {
   async find() { return (await this.ctx.storage.get('account')) || null; }
   async hold(ev) { const w = (await this.ctx.storage.get('waiting')) || []; if (!w.some(x => x.id === ev.id)) await this.ctx.storage.put('waiting', [...w, ev].slice(-20)); }
@@ -52,11 +52,12 @@ export class Phone extends DurableObject {
   async check(typed) { const { rec, ...r } = verify(await this.ctx.storage.get('code'), typed, Date.now()); if (rec) await this.ctx.storage.put('code', rec); return r; }
   async clear() { const { hash, ...rec } = (await this.ctx.storage.get('code')) || {}; await this.ctx.storage.put('code', rec); }
   async join(account) { if ((await this.claim(account)) !== account) return []; const w = (await this.ctx.storage.get('waiting')) || []; await this.ctx.storage.delete('waiting'); return w; }
+  async take() { const w = (await this.ctx.storage.get('waiting')) || []; await this.ctx.storage.delete('waiting'); return w; }
   async leave(account) { if ((await this.ctx.storage.get('account')) === account) await this.ctx.storage.delete(['account', 'sure']); }
 }
 function network(env, me) {
   const phone = p => env.PHONES.getByName(p);
-  return { address: () => me, find: p => phone(p).find(), hold: (p, ev) => phone(p).hold(ev), join: (p, account) => phone(p).join(account), leave: (p, account) => phone(p).leave(account), send: (account, ev) => env.ACCOUNTS.get(env.ACCOUNTS.idFromString(account)).receive(ev) };
+  return { address: () => me, find: p => phone(p).find(), hold: (p, ev) => phone(p).hold(ev), join: (p, account) => phone(p).join(account), take: key => phone(key).take(), leave: (p, account) => phone(p).leave(account), send: (account, ev) => env.ACCOUNTS.get(env.ACCOUNTS.idFromString(account)).receive(ev) };
 }
 const owner = (env, key) => env.PHONES.getByName(key);
 async function dial(env) { // always encrypted; only the local check (npm run test:cloudflare) uses another address

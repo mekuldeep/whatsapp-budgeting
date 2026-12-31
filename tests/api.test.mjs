@@ -105,7 +105,7 @@ test('Sarvam-style voice: rules read the words first, then the text AI', async (
 
 test('family: an invite waits for a new number, and a shared expense reaches the other account', async () => {
   const press = (h, r, title) => send(h, { type: 'action', action: r.replies.flatMap(z => z.buttons || []).find(z => z.title === title).id }), notes = async (h, after = 0) => (await call('GET', '/api/updates?after=' + after, null, h)).notes;
-  const m = await user('9812345678', { name: 'Rahul' }), r0 = await send(m, 'add my brother 9856476548 in this chat'); await press(m, r0, 'Send invite'); const v = await user('9856476548'); let got = await notes(v); assert.match(got[0].replies[0].text, /wants to add you/); await press(v, got[0], 'Accept'); assert.match((await notes(m))[0].replies[0].text, /accepted/);
+  const m = await user('9812345678', { name: 'Rahul' }), r0 = await send(m, 'add my brother 9856476548@example.com'), code = r0.replies.at(-1).join.code; const v = await user('9856476548'); let got = await notes(v); assert.match(got[0].replies[0].text, /wants to connect with you/); await call('POST', '/api/invite', { code }, v); assert.equal((await notes(v)).length, 1); await press(v, got[0], 'Accept'); assert.match((await notes(m))[0].replies[0].text, /accepted/);
   await send(m, 'electricity bill 5000 upi'); await press(m, await send(m, 'send 50 percent to bhai'), 'Yes, send'); got = await notes(v, got[0].seq); assert.match(got[0].replies[0].text, /Your part: \*₹2,500\*/); assert.match(text(await send(v, 'summary this month')), /₹2,500/);
   assert.equal((await notes(v, got[0].seq)).length, 0); await send(m, 'undo'); assert.match((await notes(v, got[0].seq))[0].replies[0].text, /took back/); const w = await user('9000000001'); assert.equal((await notes(w)).length, 0); assert.equal((await call('GET', '/api/updates?after=0')).status, 401);
 });
@@ -132,7 +132,7 @@ test('an older account with no email can add one, and is not opened by its numbe
 });
 test('the name from sign-in is used on invites, and family still reaches someone who signs in again', async () => {
   const p = '9333333333', press = (h, r, title) => send(h, { type: 'action', action: r.replies.flatMap(z => z.buttons || []).find(z => z.title === title).id }), notes = async h => (await call('GET', '/api/updates?after=0', null, h)).notes;
-  const me = await user('9444444444', { name: 'Rahul' }), r = await send(me, 'add my brother ' + p); await press(me, r, 'Send invite'); const bro = await user(p); const inv = (await notes(bro))[0]; assert.match(inv.replies[0].text, /\*Rahul\*[\s\S]*wants to add you/); await press(bro, inv, 'Accept');
+  const me = await user('9444444444', { name: 'Rahul' }), r = await send(me, 'add my brother ' + p + '@example.com'); assert.ok(r.replies.at(-1).join); const bro = await user(p); const inv = (await notes(bro))[0]; assert.match(inv.replies[0].text, /\*Rahul\*[\s\S]*wants to connect with you/); await press(bro, inv, 'Accept');
   const again = await user(p); await send(me, 'rent 10000 upi'); await press(me, await send(me, 'split 10000 rent with brother'), 'Yes, send'); assert.match((await notes(again)).at(-1).replies[0].text, /shared an expense with you: rent/);
 });
 test('the email goes to Resend in the right shape, and one address cannot sign in endlessly', async () => {
@@ -165,4 +165,14 @@ test('Brevo sends as the confirmed sender', async () => {
   fail = { status: 401, body: { code: 'unauthorized', message: 'unknown IP, ask me@example.com' } }; await assert.rejects(send('a@example.com', '1'), e => !e.address && /401 unauthorized: unknown IP, ask \(email\)/.test(e.message));
   fail = undefined; calls.length = 0; await brevo({ key: 'k', from: ' set@example.com ' }, f)('a@example.com', '1'); assert.equal(calls.length, 1); assert.equal(calls[0].body.sender.email, 'set@example.com');
   senders = []; await assert.rejects(brevo({ key: 'k' }, f)('a@example.com', '1'), /no confirmed sender/); assert.equal(brevo({ key: '' }), undefined);
+});
+
+test('an invite link brings a split to a new account, even with another email', async () => {
+  const press = (h, r, title) => send(h, { type: 'action', action: r.replies.flatMap(z => z.buttons || []).find(z => z.title === title).id }), notes = async h => (await call('GET', '/api/updates?after=0', null, h)).notes, me = await user('9700000001', { name: 'Rahul' });
+  await send(me, 'dinner 800 upi'); await send(me, 'split dinner with priya.old@example.com'); const r = await send(me, 'yes'), code = r.replies.at(-1).join.code; const own = await call('POST', '/api/invite', { code }, me); assert.equal(own.status, 400); assert.match(own.error, /your own invite/);
+  assert.equal((await call('POST', '/api/invite', { code })).status, 401); assert.equal((await call('POST', '/api/invite', { code: 'nope' }, me)).status, 400);
+  const v = await user('9700000002', { name: 'Priya', email: 'priya.new@example.com' }); assert.equal((await notes(v)).length, 0); assert.equal((await call('POST', '/api/invite', { code }, v)).status, 200); const [n] = await notes(v); assert.match(n.replies[0].text, /wants to split a bill with you: dinner/);
+  assert.match(text(await press(v, n, 'Accept')), /now connected/); assert.match((await notes(me)).at(-1).replies[0].text, /\*Priya\* accepted[\s\S]*₹400/); assert.match((await notes(v)).at(-1).replies[0].text, /shared an expense with you: dinner/); assert.match(text(await send(v, 'summary this month')), /₹400/); assert.match(text(await send(me, 'summary this month')), /₹400/);
+  await send(me, 'split taxi 200 with priya.new@example.com'); await send(me, 'yes'); assert.match((await notes(v)).at(-1).replies[0].text, /taxi/); // the email they joined with is known now
+  const w = await user('9700000003', { name: 'Old', email: 'priya.old@example.com' }), [late] = await notes(w); await press(w, late, 'Accept'); assert.doesNotMatch(text(await send(w, 'show my family')), /Rahul/); assert.equal((await db.query("select count(*)::int as n from users where jsonb_array_length(coalesce(meta->'outbox', '[]')) > 0"))[0].n, 0);
 });

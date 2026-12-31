@@ -5,6 +5,7 @@
 
 import * as F from './family.js';
 import * as R from './report.js';
+export const found = (state, mail, account, now = new Date()) => stamp(state, { replies: F.found(state, mail, account, now) }).replies;
 export const receive = (state, ev, now = new Date()) => stamp(state, { replies: F.receive(state, ev, now) }).replies;
 export const CATEGORIES = ['Food', 'Coffee', 'Groceries', 'Travel', 'Fuel', 'Bills', 'Shopping', 'Health', 'Fun', 'Other'];
 
@@ -477,7 +478,7 @@ function assignNew(state, p, now, L) {
   const made = say(`${head}${same(e.item, name) ? '' : e.item + ' · '}*${rupees(e.amount)}* → ${name}\n${leftLine(state, name, now, L)}`, { buttons: [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें'))] });
   return withPay(state, state.entries.find(x => x.id === e.id), L, made);
 }
-const entryButtons = (L, e) => [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें')), btn('recat', pick(L, 'Change budget', 'Budget badlo', 'बजट बदलें')), ...(e ? [btn('famsplit~' + e.id, pick(L, 'Split with family', 'Family me baanto', 'परिवार में बाँटें'))] : [])];
+const entryButtons = (L, e) => [btn('undo', pick(L, 'Undo', 'Undo', 'वापस लें')), btn('recat', pick(L, 'Change budget', 'Budget badlo', 'बजट बदलें')), ...(e ? [btn('famsplit~' + e.id, pick(L, 'Split', 'Split karo', 'बाँटें'))] : [])];
 
 export function addEntries(state, items, now, L, source) {
   const made = items.map(i => ({ id: nid(state, 'e'), day: i.day || dayKey(now), at: now.toISOString(), item: i.item || i.cat, amount: r2(i.amount), cat: i.cat || 'Other', source: source || 'text', ...(PAY[i.pay] && { pay: i.pay }) }));
@@ -848,9 +849,9 @@ export function execute(state, it, L, now = new Date(), source) {
 }
 const unknown = L => say(pick(L, 'I didn\'t understand that. Try "coffee 120", "summary this week" or "create a Food budget of ₹5,000".', 'Samajh nahi aaya. Likhiye: "chai 20", "is hafte ka kharcha" ya "Food ka 5000 ka budget banao".', 'समझ नहीं आया। लिखिए: "चाय 20", "इस हफ्ते का खर्च" या "फूड का 5000 का बजट बनाओ"।'));
 const help = L => say(pick(L,
-  'Tell me what you spend and I will keep count.\n\n*Add:* coffee 120 cash\n*Ask:* summary this week\n*List:* show all UPI payments\n*PDF:* send my December report\n*Check:* can I afford shoes for 2000\n*Budget:* create a Coffee budget of ₹1,000\n*Move:* move 500 from Food to Trip\n*Rename:* rename Food to Groceries\n*Start over:* reset Food budget, delete all budgets\n*Family:* add my brother 98564 76548, split, show my family\n*Fix:* undo\n*See all:* dashboard\n\nYou can also send a voice note or a bill photo.',
-  'Kharcha bataiye, hisaab main rakhunga.\n\n*Likho:* chai pe 20 rupaye cash\n*Poocho:* is hafte kitna kharcha hua\n*List:* saare UPI payment dikhao\n*PDF:* is mahine ki PDF bhejo\n*Check:* kya main 2000 ke shoes le sakta hoon\n*Budget:* Coffee ka 1000 ka budget banao\n*Transfer:* Food se Trip me 500 daalo\n*Naam badlo:* Food ka naam Khana kar do\n*Naya shuru:* Food budget reset karo, saare budget hatao\n*Family:* bhai 98564 76548 ko family me jodo, 50 percent bhai ko bhejo\n*Galti:* undo\n*Sab dekho:* dashboard\n\nVoice note ya bill photo bhi bhej sakte hain.',
-  'खर्च बताइए, हिसाब मैं रखूँगा।\n\n*लिखें:* चाय पर 20 रुपये नकद\n*पूछें:* इस हफ्ते कितना खर्च हुआ\n*सूची:* सभी UPI भुगतान दिखाओ\n*जाँचें:* क्या मैं 2000 के जूते ले सकता हूँ\n*बजट:* कॉफी का 1000 का बजट बनाओ\n*ट्रांसफर:* Food से Trip में 500 डालो\n*नाम बदलें:* Food का नाम खाना रखो\n*नई शुरुआत:* Food बजट रीसेट करो, सभी बजट हटाओ\n*परिवार:* भाई 98564 76548 को परिवार में जोड़ो, 50 प्रतिशत भाई को भेजो\n*गलती:* वापस\n*सब देखें:* डैशबोर्ड\n\nवॉइस नोट या बिल की फ़ोटो भी भेज सकते हैं।'));
+  'Tell me what you spend and I will keep count.\n\n*Add:* coffee 120 cash\n*Ask:* summary this week\n*List:* show all UPI payments\n*PDF:* send my December report\n*Check:* can I afford shoes for 2000\n*Budget:* create a Coffee budget of ₹1,000\n*Move:* move 500 from Food to Trip\n*Rename:* rename Food to Groceries\n*Start over:* reset Food budget, delete all budgets\n*Split:* split dinner with priya@gmail.com, who owes me\n*Fix:* undo\n*See all:* dashboard\n\nYou can also send a voice note or a bill photo.',
+  'Kharcha bataiye, hisaab main rakhunga.\n\n*Likho:* chai pe 20 rupaye cash\n*Poocho:* is hafte kitna kharcha hua\n*List:* saare UPI payment dikhao\n*PDF:* is mahine ki PDF bhejo\n*Check:* kya main 2000 ke shoes le sakta hoon\n*Budget:* Coffee ka 1000 ka budget banao\n*Transfer:* Food se Trip me 500 daalo\n*Naam badlo:* Food ka naam Khana kar do\n*Naya shuru:* Food budget reset karo, saare budget hatao\n*Split:* dinner split with priya@gmail.com, 50 percent bhai ko bhejo\n*Galti:* undo\n*Sab dekho:* dashboard\n\nVoice note ya bill photo bhi bhej sakte hain.',
+  'खर्च बताइए, हिसाब मैं रखूँगा।\n\n*लिखें:* चाय पर 20 रुपये नकद\n*पूछें:* इस हफ्ते कितना खर्च हुआ\n*सूची:* सभी UPI भुगतान दिखाओ\n*जाँचें:* क्या मैं 2000 के जूते ले सकता हूँ\n*बजट:* कॉफी का 1000 का बजट बनाओ\n*ट्रांसफर:* Food से Trip में 500 डालो\n*नाम बदलें:* Food का नाम खाना रखो\n*नई शुरुआत:* Food बजट रीसेट करो, सभी बजट हटाओ\n*बाँटें:* split dinner with priya@gmail.com, 50 प्रतिशत भाई को भेजो\n*गलती:* वापस\n*सब देखें:* डैशबोर्ड\n\nवॉइस नोट या बिल की फ़ोटो भी भेज सकते हैं।'));
 
 /* ---------- old buttons ---------- */
 // WhatsApp keeps every old button tappable, so each one carries a mark (after "~") of the exact thing it was about.
@@ -870,7 +871,7 @@ export function compact(replies) {
   const out = [];
   for (const x of replies) {
     const a = out.at(-1);
-    if (a && !a.buttons && !a.list && !a.link && !a.file && a.text.length + x.text.length < 1000) out[out.length - 1] = { ...x, text: a.text + '\n\n' + x.text }; else out.push(x);
+    if (a && !a.buttons && !a.list && !a.link && !a.join && !a.file && a.text.length + x.text.length < 1000) out[out.length - 1] = { ...x, text: a.text + '\n\n' + x.text }; else out.push(x);
   }
   return out;
 }
@@ -884,7 +885,7 @@ function welcome(state, L) {
 export const handleText = (state, text, now = new Date(), source = 'text') => stamp(state, onText(state, text, now, source));
 function onText(state, text, now, source) {
   text = String(text).slice(0, 1000).trim();
-  if (/[a-z\u0900-\u097F]/i.test(text)) { const d = detectLang(text); if (d !== 'en' || tokens(text).filter(t => t.num === undefined).length > 1) state.lang = d; }
+  if (/[a-z\u0900-\u097F]/i.test(text) && !/^\S+@\S+$/.test(text)) { const d = detectLang(text); if (d !== 'en' || tokens(text).filter(t => t.num === undefined).length > 1) state.lang = d; }
   const L = state.lang, hi = welcome(state, L), p = state.pending;
   const family = F.familyText(state, text, now, L); if (family) return { ...family, replies: [...hi, ...family.replies] };
   if (/^(?:please )?send\b.*\d.*\bto\b/i.test(text)) text = text.replace(/\bsend\b/i, 'move'); // "send 500 from Food to Trip": not for a person, so it is between budgets

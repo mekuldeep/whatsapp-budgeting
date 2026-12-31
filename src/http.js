@@ -53,10 +53,11 @@ export function createApi({ service, production = false, limiter }) {
       if (at === 'GET /api/dashboard') return json(await service.dashboard(w));
       if (at === 'POST /api/dashboard') { const b = await body(req); return json(await service.edit(w, b.op, b.data || {})); }
     }
-    if (['POST /api/message', 'POST /api/email', 'DELETE /api/me', 'DELETE /api/session'].includes(at)) {
+    if (['POST /api/message', 'POST /api/email', 'POST /api/invite', 'DELETE /api/me', 'DELETE /api/session'].includes(at)) {
       const b = await body(req), w = await service.whoIs(sessionOf(req), 'session'); // asking for JSON also blocks forms on other sites
       if (!w) throw fail(401, 'Please start again.');
       if (at === 'POST /api/message') return json({ replies: await service.message(w.userId, b) });
+      if (at === 'POST /api/invite') return json(await service.join(w.userId, b.code));
       if (at === 'POST /api/email') return json(await service.addEmail(w.userId, b));
       if (at === 'DELETE /api/me') await service.erase(w.userId); else await service.signOut(sessionOf(req));
       return json({ ok: true }, { 'set-cookie': cookie('', 0) });

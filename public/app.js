@@ -31,6 +31,11 @@ const icon = i => `<svg class="i"><use href="#i-${i}"/></svg>`;
 function addReply(r, at, live) {
   const doc = r.file && `<a class="doc" target="_blank" rel="noopener" href="${esc('/api/report?' + new URLSearchParams(Object.entries(r.file.q).filter(x => x[1])))}"><b>PDF</b><span>${esc(r.file.name)}<small>Tap to open</small></span></a>`;
   const b = bubble(doc ? `${doc}<span class="cap">${fmt(r.text || '')}</span>` : fmt(r.text || ''), 'bot', at, live, doc ? 'file' : ''); if (doc && backend.openFile) b.querySelector('.doc').onclick = e => { e.preventDefault(); backend.openFile(r.file).then(bad => bad && toast(bad)); };
+  if (r.join) { // the link can be copied from the message, or sent with WhatsApp
+    const url = `${location.origin}/#join=${r.join.code}`, a = el(`<button type="button" class="copy">${esc(url)}<small>Tap to copy</small></button>`); a.onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { toast('Copy did not work. Press and hold the link instead.'); } };
+    b.replaceChildren(...[...b.childNodes].flatMap(n => { const at = n.nodeType === 3 ? n.data.indexOf('{link}') : -1; return at < 0 ? [n] : [n.data.slice(0, at), a, n.data.slice(at + 6).replace(/^\n/, '')]; }));
+    add(el(`<div class="opts"><a target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${r.join.text} ${url}`)}">${icon('out')}Share on WhatsApp</a></div>`), live);
+  }
   if (r.buttons) add(el(`<div class="opts">${r.buttons.map(b => `<button data-a="${esc(b.id)}">${esc(b.title)}</button>`).join('')}</div>`), live);
   if (r.list) { const o = add(el(`<div class="opts"><button>${icon('list')}${esc(r.listTitle || 'Choose')}</button></div>`), live); o.dataset.ids = JSON.stringify(r.list.map(x => x.id)); o.firstChild.onclick = () => sheet(r, o); }
   if (r.link?.token) { const o = add(el(`<div class="opts"><a target="_blank" rel="noopener" href="./dashboard#${encodeURIComponent(r.link.token)}">${icon('out')}${esc(r.link.title)}</a></div>`), live); if (backend.openLink) o.firstChild.onclick = e => { e.preventDefault(); const bad = backend.openLink(r.link.token); if (bad) toast(bad); }; }
@@ -165,7 +170,7 @@ document.addEventListener('click', e => {
   if (a && !a.disabled) { const o = a.closest('.opts'); lock(o, a); send({ type: 'action', action: a.dataset.a, title: a.textContent }, {}, o); }
 });
 if (backend.demo) $('attach').append(el('<button type="button" role="menuitem" data-x="#bill"><svg class="i"><use href="#i-list"/></svg>Use a sample bill</button>'));
-const STARTERS = ['coffee 120', 'Create a Food budget of ₹5,000', 'Add family member', 'help']; // WhatsApp also shows up to four of these in a new chat
+const STARTERS = ['coffee 120', 'Create a Food budget of ₹5,000', 'Split a bill', 'help']; // WhatsApp also shows up to four of these in a new chat
 function sampleBill() {
   const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 520; c.height = 640; g.fillStyle = '#fdfdfb'; g.fillRect(0, 0, 520, 640); g.fillStyle = '#222';
   const t = (s, x, y, f = 22, a = 'left') => { g.font = `${f}px monospace`; g.textAlign = a; g.fillText(s, x, y); };
@@ -177,6 +182,9 @@ function sampleBill() {
 
 /* account */
 // Signing in asks for the email. Creating an account also asks for a name and mobile number. Then both ask for the OTP.
+// An invite link ends with "#join=" and a code. The code is kept until this person is signed in.
+let invite = /^#join=([0-9a-f]{16})$/.exec(location.hash)?.[1] || ''; try { if (invite) localStorage.setItem('join', invite); else invite = localStorage.getItem('join') || ''; } catch { /* storage is off: it works until a refresh */ }
+if (location.hash) history.replaceState(null, '', location.pathname);
 let ask = false, making = false, soon = null, test = '';
 function countdown(b) { // a new code can be asked for after 45 seconds
   clearInterval(soon); let left = 45; const tick = () => { b.disabled = left > 0; b.textContent = left > 0 ? `Send a new code in ${left}s` : 'Send a new code'; if (left-- <= 0) clearInterval(soon); }; tick(); soon = setInterval(tick, 1000);
@@ -186,7 +194,7 @@ function step(otp, create = making) {
   ask = otp; making = create; $('step1').hidden = $('join-or').hidden = $('join-switch').hidden = otp; $('step2').hidden = $('join-back').hidden = $('join-again').hidden = !otp; $('f-otp').value = ''; $('joinForm').querySelector('.err').textContent = '';
   for (const l of $('step1').querySelectorAll('[data-new]')) { l.hidden = !making; l.querySelector('input').disabled = !making; } // a disabled field is not required
   $('join-title').textContent = otp ? 'Check your email' : making ? 'Create account' : 'Sign in'; $('join-go').textContent = otp ? (making ? 'Create account' : 'Sign in') : 'Continue'; $('join-back').textContent = making ? 'Change my details' : 'Change email';
-  $('join-sub').textContent = otp ? (backend.demo ? 'This is a practice page, so no email is sent. The OTP is 123456.' : test ? `This is your local copy, so no email is sent. The OTP is ${test}.` : `We sent a 6-digit code to ${$('f-mail').value.trim()}. If you don't see it, look in Spam.`) : making ? 'Keep your hisaab by chatting. We will email you a code.' : 'Enter your email and we will send you a code.';
+  $('join-sub').textContent = otp ? (backend.demo ? 'This is a practice page, so no email is sent. The OTP is 123456.' : test ? `This is your local copy, so no email is sent. The OTP is ${test}.` : `We sent a 6-digit code to ${$('f-mail').value.trim()}. If you don't see it, look in Spam.`) : making ? (invite ? 'You are invited to split a bill on Hisaab. Create your account to see it.' : 'Keep your hisaab by chatting. We will email you a code.') : 'Enter your email and we will send you a code.';
   $('join-or').textContent = making ? 'Already have an account?' : 'New to Hisaab?'; $('join-switch').textContent = making ? 'Sign in' : 'Create account'; (otp ? $('f-otp') : making ? $('f-name1') : $('f-mail')).focus(); if (otp) countdown($('join-again'));
 }
 $('join-switch').onclick = () => step(false, !making);
@@ -232,6 +240,7 @@ async function look() {
 async function start() {
   me = await api('GET', '/api/me'); document.body.classList.remove('loading'); const on = me.signedIn; $('join').hidden = on; $('chat').hidden = !on; $('useSample').hidden = !backend.demo;
   if (!on) return;
+  if (invite) { try { await api('POST', '/api/invite', { code: invite }); me = await api('GET', '/api/me'); } catch (e) { toast(e.message); } invite = ''; try { localStorage.removeItem('join'); } catch { /* nothing was kept */ } }
   last = day = ''; $('thread').replaceChildren();
   for (const h of me.history) {
     if (h.body.type === 'action') { const id = h.body.action, o = [...$('thread').querySelectorAll('.opts')].findLast(x => x.querySelector(`[data-a="${CSS.escape(id)}"]`) || (x.dataset.ids && JSON.parse(x.dataset.ids).includes(id))); if (o) lock(o, o.querySelector(`[data-a="${CSS.escape(id)}"]`) || o.firstChild); }
@@ -241,4 +250,4 @@ async function start() {
   if (!me.history.length) $('thread').append(el(`<div class="opts starters">${STARTERS.map(t => `<button data-x="${esc(t)}">${esc(t)}</button>`).join('')}</div>`));
   toEnd(); requestAnimationFrame(() => toEnd());
 }
-step(false); start().catch(e => { document.body.classList.remove('loading'); $('join').hidden = false; $('joinForm').querySelector('.err').textContent = e.message; });
+step(false, !!invite); start().catch(e => { document.body.classList.remove('loading'); $('join').hidden = false; $('joinForm').querySelector('.err').textContent = e.message; });
