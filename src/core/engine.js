@@ -880,7 +880,8 @@ export function compact(replies) {
 function welcome(state, L) {
   if (state.user.welcomed) return [];
   state.user.welcomed = true;
-  return [say(pick(L, 'Welcome to Hisaab. Your account is ready, with no signup needed.', 'Hisaab me swagat hai. Aapka account ban gaya, signup ki zaroorat nahi.', 'हिसाब में स्वागत है। आपका खाता बन गया, साइनअप की ज़रूरत नहीं।'))];
+  const n = state.user.name ? `, *${state.user.name}*` : '';
+  return [say(pick(L, `Welcome to Hisaab${n}! Your account is ready. Sign in with the same email any time to see your expenses.`, `Hisaab me swagat hai${n}! Aapka account taiyaar hai. Apne kharche dekhne ke liye kabhi bhi isi email se sign in kijiye.`, `हिसाब में स्वागत है${n}! आपका खाता तैयार है। अपने खर्च देखने के लिए कभी भी इसी ईमेल से साइन इन करें।`))];
 }
 export const handleText = (state, text, now = new Date(), source = 'text') => stamp(state, onText(state, text, now, source));
 function onText(state, text, now, source) {
