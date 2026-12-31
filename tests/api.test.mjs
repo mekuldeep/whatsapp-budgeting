@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { issue, verify } from '../src/signin.js';
-import { gmail, mailer } from '../src/email.js';
+import { brevo, gmail, mailer } from '../src/email.js';
 import { fakeGmail } from './fake-gmail.mjs';
 import net from 'node:net';
 import { Duplex } from 'node:stream';
@@ -147,4 +147,15 @@ test('a Gmail account can send the code', async () => {
   const g = gmail({ user: ' app@gmail.com ', password: 'abcd efgh ijkl mnop', connect }); await g('ravi@example.com', '012345'); assert.equal(mails['ravi@example.com'], '012345');
   const parts = seen[0].split(/base64\r\n\r\n/).slice(1).map(x => Buffer.from(x.split('--hisaab')[0], 'base64').toString()); assert.match(parts[0], /code is 012345/); assert.match(parts[1], /<p[^>]*>012345<\/p>/); assert.match(seen[0], /^From: Hisaab <app@gmail.com>\r\nTo: <ravi@example.com>\r\n/); assert.ok(seen[0].split('\r\n').every(l => l.length < 200));
   await assert.rejects(g('bounce@example.com', '1'), e => e.address === true); await assert.rejects(gmail({ user: 'app@gmail.com', password: 'wrong', connect })('a@example.com', '1'), e => /app password: 535.*\(email\)/.test(e.message) && !e.address && !/me@example/.test(e.message)); assert.equal(open, 0); assert.equal(gmail({ user: 'a@gmail.com', password: '' }), undefined); srv.close();
+});
+
+test('Brevo sends as the confirmed sender', async () => {
+  const calls = []; let senders = [{ name: 'Old', email: 'old@example.com', active: false }, { name: 'Me', email: 'me@example.com', active: true }, { name: 'Hisaab', email: 'app@example.com', active: true }], fail;
+  const f = async (u, o) => { calls.push({ u, ...o, body: o.body && JSON.parse(o.body) }); if (u.endsWith('/senders')) return Response.json({ senders }); return fail ? Response.json(fail.body, { status: fail.status }) : Response.json({ messageId: '1' }, { status: 201 }); };
+  const send = brevo({ key: ' k ' }, f); await send('a@example.com', '012345'); await send('b@example.com', '999999');
+  assert.deepEqual(calls.map(c => c.u.replace('https://api.brevo.com/v3', '')), ['/senders', '/smtp/email', '/smtp/email']); assert.equal(calls[1].headers['api-key'], 'k');
+  assert.deepEqual(calls[1].body.sender, { name: 'Hisaab', email: 'app@example.com' }); assert.deepEqual(calls[1].body.to, [{ email: 'a@example.com' }]); assert.match(calls[1].body.textContent, /012345/); assert.match(calls[1].body.htmlContent, /012345/);
+  fail = { status: 400, body: { code: 'invalid_parameter', message: 'email is not valid in to' } }; await assert.rejects(send('x', '1'), e => e.address === true);
+  fail = { status: 401, body: { code: 'unauthorized', message: 'unknown IP, ask me@example.com' } }; await assert.rejects(send('a@example.com', '1'), e => !e.address && /401 unauthorized: unknown IP, ask \(email\)/.test(e.message));
+  senders = []; await assert.rejects(brevo({ key: 'k' }, f)('a@example.com', '1'), /no confirmed sender/); assert.equal(brevo({ key: '' }), undefined);
 });

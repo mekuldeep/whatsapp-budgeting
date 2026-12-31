@@ -40,7 +40,8 @@ add_key() { # name, what it is for
   if [ -z "$KEY" ]; then echo "Skipped."; return; fi
   printf '%s' "$KEY" | npx wrangler secret put "$1"
 }
-echo "The sign-in code needs one of these pairs: GMAIL_USER and GMAIL_APP_PASSWORD, or RESEND_API_KEY and MAIL_FROM."
+echo "The sign-in code needs one of these: BREVO_API_KEY, or GMAIL_USER and GMAIL_APP_PASSWORD, or RESEND_API_KEY and MAIL_FROM."
+add_key BREVO_API_KEY "sending the sign-in code with Brevo"
 add_key GMAIL_USER "the Gmail address that sends the sign-in code"
 add_key GMAIL_APP_PASSWORD "that account's 16-letter app password"
 add_key RESEND_API_KEY "sending the code through Resend instead"

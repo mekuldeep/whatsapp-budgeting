@@ -19,5 +19,5 @@
   "vars": { "AI_DAILY_LIMIT": "50", "MAIL_FROM": "onboarding@resend.dev" }, // Resend's test sender: it only reaches the owner of the Resend account
   "observability": { "enabled": true }
   // Secrets are never written here. Set each once with: npx wrangler secret put NAME
-  // GMAIL_USER and GMAIL_APP_PASSWORD, or RESEND_API_KEY and MAIL_FROM (one pair is needed to send the sign-in code), ANTHROPIC_API_KEY (bills, unclear messages), SARVAM_API_KEY (voice)
+  // BREVO_API_KEY, or GMAIL_USER and GMAIL_APP_PASSWORD, or RESEND_API_KEY and MAIL_FROM (one of these is needed to send the sign-in code), ANTHROPIC_API_KEY (bills, unclear messages), SARVAM_API_KEY (voice)
 }

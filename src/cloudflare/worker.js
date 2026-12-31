@@ -6,7 +6,7 @@ import { createApi, sessionOf, bearerOf, failed } from '../http.js';
 import { createService, fail } from '../service.js';
 import { objectStore } from './store.js';
 import { createSignIn, issue, verify } from '../signin.js';
-import { gmail, mailer } from '../email.js';
+import { brevo, gmail, mailer } from '../email.js';
 import { connect } from 'cloudflare:sockets';
 import regular from '../report/fonts/Mukta-Regular.ttf';
 import bold from '../report/fonts/Mukta-Bold.ttf';
@@ -63,7 +63,7 @@ async function dial(env) { // always encrypted; only the local check (npm run te
   const s = env.SMTP_TEST_PORT ? connect({ hostname: '127.0.0.1', port: +env.SMTP_TEST_PORT }) : connect({ hostname: 'smtp.gmail.com', port: 465 }, { secureTransport: 'on', allowHalfOpen: false }); await s.opened; return s;
 }
 const doors = env => ({ // what sign-in needs, both for visitors and for someone adding an email
-  send: gmail({ user: env.GMAIL_USER, password: env.GMAIL_APP_PASSWORD, connect: () => dial(env) }) || mailer({ key: env.RESEND_API_KEY, from: env.MAIL_FROM }), owners: { get: k => owner(env, k).get(), claim: (k, account, sure) => owner(env, k).claim(account, sure) },
+  send: brevo({ key: env.BREVO_API_KEY }) || gmail({ user: env.GMAIL_USER, password: env.GMAIL_APP_PASSWORD, connect: () => dial(env) }) || mailer({ key: env.RESEND_API_KEY, from: env.MAIL_FROM }), owners: { get: k => owner(env, k).get(), claim: (k, account, sure) => owner(env, k).claim(account, sure) },
   codes: { start: e => owner(env, 'email:' + e).start(), check: (e, typed) => owner(env, 'email:' + e).check(typed), clear: e => owner(env, 'email:' + e).clear() },
 });
 const signIn = env => createSignIn({ ...doors(env), newId: () => env.ACCOUNTS.newUniqueId().toString(), open: (id, who) => env.ACCOUNTS.get(env.ACCOUNTS.idFromString(id)).open(who) }).signIn;

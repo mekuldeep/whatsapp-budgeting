@@ -1,10 +1,27 @@
-// Sends the sign-in code: through a Gmail account when one is set, otherwise through Resend.
+// Sends the sign-in code: through Brevo when its key is set, otherwise a Gmail account, otherwise Resend.
 const words = code => ({
   subject: `${code} is your Hisaab code`, text: `Your Hisaab sign-in code is ${code}.\n\nIt works for 10 minutes. If you did not ask for it, you can ignore this email. Never share this code with anyone.`,
   html: `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:#14241d;max-width:440px"><p style="font-size:20px;font-weight:bold;color:#0e6b4f;margin:0 0 16px">Hisaab</p><p style="margin:0 0 8px">Your sign-in code is</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px;margin:0 0 16px">${code}</p><p style="margin:0;color:#5a6a62">It works for 10 minutes. If you did not ask for it, you can ignore this email. Never share this code with anyone.</p></div>`,
 });
 const hide = s => String(s || '').replace(/[^\s@<("']+@[^\s@>)"']+/g, '(email)').slice(0, 200); // reasons are logged without any email address
 const refused = (why, address) => Object.assign(new Error(why), { address }); // address: true when the address itself was the problem
+
+// Brevo. It sends as the address that was confirmed there under Senders, so only the key is needed. url is only changed by tests.
+export function brevo({ key, url = 'https://api.brevo.com/v3' }, fetcher = fetch) {
+  key = String(key || '').trim(); if (!key) return undefined;
+  let sender;
+  const call = async (path, body) => {
+    const res = await fetcher(url + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(10000), headers: { 'api-key': key, accept: 'application/json', 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok) throw refused(`Brevo answered ${res.status} ${r.code || 'unknown'}: ${hide(r.message)}`, res.status === 400 && /\bin to\b/i.test(r.message || ''));
+    return r;
+  };
+  return async (to, code) => {
+    if (!sender) { const ready = ((await call('/senders')).senders || []).filter(s => s.active); sender = (ready.find(s => /hisaab/i.test(s.name)) || ready[0])?.email; }
+    if (!sender) throw refused('Brevo has no confirmed sender. Add one under Senders.');
+    const w = words(code); await call('/smtp/email', { sender: { name: 'Hisaab', email: sender }, to: [{ email: to }], subject: w.subject, textContent: w.text, htmlContent: w.html });
+  };
+}
 
 // Resend. from must be an address on a domain that is verified there. url is only changed by tests.
 export function mailer({ key, from, url = 'https://api.resend.com/emails' }, fetcher = fetch) {
