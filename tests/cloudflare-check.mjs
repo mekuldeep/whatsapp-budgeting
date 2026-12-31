@@ -3,18 +3,20 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import http from 'node:http';
+const mails = {}, post = http.createServer(async (q, r) => { let b = ''; for await (const c of q) b += c; const m = JSON.parse(b); mails[m.to[0]] = /\d{6}/.exec(m.subject)[0]; r.end('{}'); }).listen(8792, '127.0.0.1'); // stands in for Resend
 const dir = await mkdtemp(tmpdir() + '/hisaab-'), port = 8791, url = `http://127.0.0.1:${port}`;
-const p = spawn('npx', ['wrangler', 'dev', '--local', '--port', port, '--persist-to', dir, '--var', 'ANTHROPIC_API_KEY:not-a-key', '--var', 'SARVAM_API_KEY:not-a-key', '--show-interactive-dev-session=false'], { detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' } });
+const p = spawn('npx', ['wrangler', 'dev', '--local', '--port', port, '--persist-to', dir, '--var', 'ANTHROPIC_API_KEY:not-a-key', '--var', 'SARVAM_API_KEY:not-a-key', '--var', 'RESEND_API_KEY:test', '--var', 'MAIL_FROM:Hisaab <a@example.com>', '--var', 'RESEND_URL:http://127.0.0.1:8792/', '--show-interactive-dev-session=false'], { detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' } });
 let log = ''; p.stdout.on('data', d => (log += d)); p.stderr.on('data', d => (log += d));
 const call = async (method, path, body, headers = {}) => { const r = await fetch(url + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }); return { status: r.status, set: r.headers.get('set-cookie'), headers: r.headers, ...(await r.json().catch(() => ({}))) }; };
 let n = 0; const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);
 const text = r => { assert.equal(r.status, 200, JSON.stringify(r)); return r.replies.map(x => x.text).join('\n'); };
-let numbers = 0; const user = async (phone = String(8000000000 + numbers++), more) => { const r = await call('POST', '/api/session', { name: 'Rahul', phone, otp: '123456', ...more }); assert.equal(r.status, 200, JSON.stringify(r)); assert.match(r.set, /HttpOnly; SameSite=Strict.*Secure/); return { cookie: r.set.split(';')[0] }; };
+let numbers = 0; const user = async (phone = String(8000000000 + numbers++), more) => { const who = { name: 'Rahul', phone, email: phone + '@example.com', ...more }; assert.equal((await call('POST', '/api/session', who)).next, 'otp'); const r = await call('POST', '/api/session', { ...who, otp: mails[who.email.toLowerCase()] }); assert.equal(r.status, 200, JSON.stringify(r)); assert.match(r.set, /HttpOnly; SameSite=Strict.*Secure/); return { cookie: r.set.split(';')[0] }; };
 try {
   for (let i = 0; ; i++) { try { if ((await fetch(url + '/api/health')).ok) break; } catch { /* starting */ } if (i > 120) throw new Error('The simulator did not start.\n' + log); await new Promise(r => setTimeout(r, 500)); }
   for (const f of ['/', '/dashboard', '/app.js', '/engine.js', '/family.js', '/report.js', '/styles.css']) { const r = await fetch(url + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-security-policy') || '', /default-src 'none'/, f); }
   for (const f of ['/.env', '/src/config.js', '/wrangler.jsonc', '/_headers']) assert.equal((await fetch(url + f)).status, 404, f);
-  assert.deepEqual([(await call('POST', '/api/session', { name: 'A', phone: '9000000000' })).next, (await call('POST', '/api/session', { name: 'A', phone: '9000000000', otp: '111111' })).status, (await call('POST', '/api/session', { phone: '9000000000' })).status], ['otp', 403, 400]);
+  const who0 = { name: 'A', phone: '9000000000', email: 'a0@example.com' }; assert.deepEqual([(await call('POST', '/api/session', who0)).next, (await call('POST', '/api/session', { ...who0, otp: 'nope' })).status, (await call('POST', '/api/session', { ...who0, email: '' })).status], ['otp', 403, 400]);
   const a = await user(), b = await user();
   assert.match(text(await send(a, 'Create a Coffee budget of 1000')), /Welcome[\s\S]*Budget created/); assert.match(text(await send(a, 'coffee 120.50')), /₹879.50 left/); assert.match(text(await send(b, 'summary this month')), /No spending/);
   const x = await send(a, 'coffee 100', 'same-id-0001'), y = await send(a, 'coffee 100', 'same-id-0001'); assert.deepEqual(x.replies, y.replies);
@@ -26,8 +28,8 @@ try {
   const e = await call('POST', '/api/dashboard', { op: 'saveEntry', data: { id: d.entries[0].id, item: 'Latte', amount: 20.5, cat: 'Coffee', day: today } }, h); assert.equal(e.result, 'ok'); assert.match(text(await send(a, 'coffee budget')), /₹858.50/);
   assert.equal((await call('GET', '/api/dashboard', null, { authorization: 'Bearer ' + t.slice(0, -1) + (t.endsWith('A') ? 'B' : 'A') })).status, 401); assert.equal((await call('GET', '/api/dashboard', null, { authorization: 'Bearer ' + 'a'.repeat(64) + '_x' })).status, 401);
   assert.equal((await call('GET', '/api/me', null, { cookie: 'hisaab=' + t })).signedIn, false); assert.ok(!JSON.stringify((await call('GET', '/api/me', null, a)).history).includes(t));
-  // the same number, or the same email, opens the same chat
-  const c1 = await user('9111111111', { email: 'ravi@example.com' }); await send(c1, 'coffee 70 upi'); for (const c2 of [await user('9111111111'), await user('9111111119', { email: 'RAVI@example.com' })]) assert.match(text(await send(c2, 'summary this month')), /₹70/);
+  // the same email opens the same chat, and its number is refused for another email
+  const c1 = await user('9111111111', { email: 'ravi@example.com' }); await send(c1, 'coffee 70 upi'); for (const c2 of [await user('9111111119', { email: 'RAVI@example.com' })]) assert.match(text(await send(c2, 'summary this month')), /₹70/); assert.equal((await call('POST', '/api/session', { name: 'B', phone: '9111111111', email: 'b@example.com' })).status, 409);
   // a PDF report, with Hindi, made inside the simulator
   await send(a, 'दूध 45 upi'); const pdf = (await send(a, 'send my report')).replies.at(-1).file, file = async h => { const z = await fetch(url + '/api/report?' + new URLSearchParams(Object.entries(pdf.q).filter(v => v[1])), { headers: h }); return { status: z.status, type: z.headers.get('content-type'), start: Buffer.from(await z.arrayBuffer()).subarray(0, 5).toString() }; };
   assert.deepEqual(await file(a), { status: 200, type: 'application/pdf', start: '%PDF-' }); assert.equal((await file({})).status, 401);
@@ -40,6 +42,6 @@ try {
   await press(v, got[0], 'Not mine'); assert.match(text(await send(m, 'summary this month')), /₹5,000/); assert.equal((await call('DELETE', '/api/me', {}, v)).status, 200); assert.match((await notes(m)).at(-1).replies[0].text, /Brother/); assert.equal((await call('GET', '/api/updates?after=0')).status, 401);
   assert.match(text(await send(a, { type: 'image', mime: 'image/jpeg', data: 'A'.repeat(3e6) })), /nothing was saved/); assert.match(text(await send(a, { type: 'audio', mime: 'audio/wav', data: 'AAAA' })), /nothing was saved/); // the keys are fake
   assert.equal((await call('DELETE', '/api/me', {}, a)).status, 200); assert.equal((await call('GET', '/api/me', null, a)).signedIn, false); assert.equal((await call('GET', '/api/me', null, b)).signedIn, true);
-  let last; for (let i = 0; i < 14; i++) last = await call('POST', '/api/session', { name: 'A', phone: '9000000000', otp: '111111' }); assert.equal(last.status, 429);
+  let last; for (let i = 0; i < 24; i++) last = await call('POST', '/api/session', { ...who0, otp: '111111' }); assert.equal(last.status, 429);
   console.log('Cloudflare checks passed');
-} catch (e) { console.error(e, log.slice(-3000)); process.exitCode = 1; } finally { try { process.kill(-p.pid, 'SIGKILL'); } catch { /* already stopped */ } await rm(dir, { recursive: true, force: true }).catch(() => {}); }
+} catch (e) { console.error(e, log.slice(-3000)); process.exitCode = 1; } finally { post.close(); try { process.kill(-p.pid, 'SIGKILL'); } catch { /* already stopped */ } await rm(dir, { recursive: true, force: true }).catch(() => {}); }

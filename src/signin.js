@@ -1,23 +1,56 @@
-// Sign-in for the web chat: name, mobile number and an optional email, then an OTP. WhatsApp will not need this, because it verifies numbers itself.
-// FOR TESTING ONLY: the OTP is one fixed code (TEST_OTP) and nothing is sent, so it does not prove who someone is. Send a real, one-time code before
-// real customers use this. The real code must go to the email when the email picks the account, and to the number when the number does.
+// Sign-in for the web chat: name, mobile number and email, then a one-time code sent to the email. The email is what is proved, so the email opens
+// the account. The number is only used so that family members can find the person. WhatsApp will not need any of this, because it verifies numbers itself.
+import { randomInt, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { fail } from './service.js';
 
-export function details({ name, phone, email }) {
-  const n = String(name ?? '').replace(/[\p{C}*_~`<>]/gu, ' ').replace(/\s+/g, ' ').trim(), p = String(phone ?? '').replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10}$)/, ''), e = String(email ?? '').trim().toLowerCase();
-  if (!/\p{L}/u.test(n)) throw fail(400, 'Enter your name.'); if (p.length !== 10) throw fail(400, 'Enter a 10-digit mobile number.');
-  if (e && (e.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e))) throw fail(400, 'That email does not look right. Correct it, or leave it empty.');
-  return { name: n.slice(0, 24).trim(), phone: p, email: e };
+const MINUTE = 60000, LIFE = 10 * MINUTE, AGAIN = 45000, PER_HOUR = 5, TRIES = 5;
+const mix = (code, salt) => createHash('sha256').update(salt + code).digest();
+// One email's code. rec is what is saved for it. Only a hash of the code is kept.
+export function issue(rec, now) { // -> { rec, code } or { rec, wait } when one was sent a moment ago, or { rec, many }
+  const sent = (rec?.sent || []).filter(t => t > now - 60 * MINUTE); if (rec?.hash && sent.at(-1) > now - AGAIN) return { rec, wait: true }; if (sent.length >= PER_HOUR) return { rec, many: true };
+  const code = String(randomInt(1e6)).padStart(6, '0'), salt = randomBytes(12).toString('base64'); return { code, rec: { salt, hash: mix(code, salt).toString('base64'), until: now + LIFE, tries: 0, sent: [...sent, now] } };
 }
-// owners: find(key) -> account or null, and claim(key, account) -> the account that has the key now. A key is a number, or "email:" and an address.
-// open(account, who) gives a session for that account and makes it if needed.
-export function createSignIn({ owners, open, newId, otp }) {
-  return async (b, onWrong) => {
-    const who = details(b), typed = b.otp === undefined || b.otp === null ? null : String(b.otp).trim(); if (typed === null) return { next: 'otp' };
-    if (!otp || typed !== otp) { onWrong?.(); throw fail(403, 'That OTP is not right.'); }
-    const mail = who.email && 'email:' + who.email; // the email opens its account on any number; without one, the number does
-    const account = (mail && await owners.find(mail)) || await owners.find(who.phone) || await owners.claim(mail || who.phone, newId());
-    for (const key of [mail, who.phone]) if (key) await owners.claim(key, account);
-    return { token: await open(account, who) };
+export function verify(rec, typed, now) { // -> { rec, state: 'ok' | 'wrong' | 'old', left }
+  if (!rec?.hash || rec.until < now || rec.tries >= TRIES) return { rec, state: 'old' };
+  if (timingSafeEqual(mix(typed, rec.salt), Buffer.from(rec.hash, 'base64'))) return { rec: { sent: rec.sent }, state: 'ok' }; // works once
+  const tries = rec.tries + 1; return { rec: { ...rec, tries }, state: tries >= TRIES ? 'old' : 'wrong', left: TRIES - tries };
+}
+const cleanEmail = v => { const e = String(v ?? '').trim().toLowerCase(); if (!e) throw fail(400, 'Enter your email.'); if (e.length > 120 || !/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;.]{2,}$/.test(e)) throw fail(400, 'That email does not look right.'); return e; };
+export function details({ name, phone, email }) {
+  const n = String(name ?? '').replace(/[\p{C}*_~`<>]/gu, ' ').replace(/\s+/g, ' ').trim(), p = String(phone ?? '').replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10}$)/, '');
+  if (!/\p{L}/u.test(n)) throw fail(400, 'Enter your name.'); if (p.length !== 10) throw fail(400, 'Enter a 10-digit mobile number.'); return { name: n.slice(0, 24).trim(), phone: p, email: cleanEmail(email) };
+}
+// codes: start(email) and check(email, typed), saving the records above. send(email, code) delivers one.
+// owners: get(key) -> { account, sure } or null, claim(key, account, sure) -> the account that has the key now. A key is a number, or "email:" and an address.
+// "sure" means the account has a proved email. An account without one gives up its number to an account that has.
+export function createSignIn({ codes, owners, send, open, newId }) {
+  const given = b => (b.otp === undefined || b.otp === null ? null : String(b.otp).replace(/\s/g, ''));
+  async function ask(email) {
+    if (!send) throw fail(503, 'Email sign-in is not set up yet.');
+    const r = await codes.start(email); if (r.many) throw fail(429, 'Too many codes were sent to this email. Please try again in an hour.');
+    if (r.code) try { await send(email, r.code); } catch (e) { console.error('Sign-in email failed:', e.message); await codes.clear(email); throw fail(502, 'The email could not be sent. Check the address and try again.'); }
+    return { next: 'otp' };
+  }
+  async function prove(email, typed) {
+    const r = await codes.check(email, typed); if (r.state === 'old') throw fail(403, 'That code has expired. Get a new one.'); if (r.state === 'wrong') throw fail(403, `That code is not right. ${r.left === 1 ? '1 try' : r.left + ' tries'} left.`);
+  }
+  const taken = async (phone, account) => { const o = await owners.get(phone); return !!o?.sure && o.account !== account; };
+  return {
+    async signIn(b) {
+      const who = details(b), typed = given(b), mail = 'email:' + who.email, had = (await owners.get(mail))?.account;
+      if (!had && await taken(who.phone)) throw fail(409, 'This number is already used with another email. Use that email, or another number.');
+      if (typed === null) return ask(who.email);
+      await prove(who.email, typed);
+      const account = had || await owners.claim(mail, newId(), true); if (!had) await owners.claim(who.phone, account, true);
+      return { token: await open(account, who) };
+    },
+    // For someone who is signed in to an account made before emails were asked.
+    async addEmail(b, account, phone) {
+      const email = cleanEmail(b.email), typed = given(b), mail = 'email:' + email, other = async () => { const o = await owners.get(mail); return o && o.account !== account; };
+      if (await other()) throw fail(409, 'That email already opens another Hisaab account. Use a different one.');
+      if (typed === null) return ask(email);
+      await prove(email, typed); if (await owners.claim(mail, account, true) !== account) throw fail(409, 'That email already opens another Hisaab account. Use a different one.');
+      await owners.claim(phone, account, true); return { email };
+    },
   };
 }

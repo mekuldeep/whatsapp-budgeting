@@ -14,9 +14,9 @@
   "assets": { "directory": "./dist" },
   "durable_objects": { "bindings": [{ "name": "ACCOUNTS", "class_name": "Account" }, { "name": "PHONES", "class_name": "Phone" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Account"] }, { "tag": "v2", "new_sqlite_classes": ["Phone"] }],
-  "ratelimits": [{ "name": "TRIES", "namespace_id": "7301", "simple": { "limit": 10, "period": 60 } }],
-  "vars": { "AI_DAILY_LIMIT": "50", "TEST_OTP": "123456" }, // TEST_OTP is for testing only, see src/signin.js
+  "ratelimits": [{ "name": "TRIES", "namespace_id": "7301", "simple": { "limit": 20, "period": 60 } }],
+  "vars": { "AI_DAILY_LIMIT": "50" },
   "observability": { "enabled": true }
   // Secrets are never written here. Set each once with: npx wrangler secret put NAME
-  // ANTHROPIC_API_KEY (bills, unclear messages), SARVAM_API_KEY (voice)
+  // RESEND_API_KEY and MAIL_FROM (needed: they send the sign-in code), ANTHROPIC_API_KEY (bills, unclear messages), SARVAM_API_KEY (voice)
 }

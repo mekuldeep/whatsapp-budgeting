@@ -11,7 +11,7 @@ const SESSION_DAYS = 30, PER_MINUTE = 30;
 
 // prefix: put before every secret this service gives out (Cloudflare uses it to find the account). shift: milliseconds to add so that the
 // engine sees Indian time where the server's own clock cannot be set to it.
-export function createService({ store, ai, aiDailyLimit = 50, clock = () => new Date(), prefix = '', shift = 0, net = store.net, owners = store.owners, otp, fonts }) {
+export function createService({ store, ai, aiDailyLimit = 50, clock = () => new Date(), prefix = '', shift = 0, net = store.net, owners = store.owners, codes = store.codes, send, fonts }) {
   const posting = new Map(); // how many family messages each account still has to send, so most messages need no extra read
   const indian = () => new Date(clock().getTime() + shift);
   const newToken = (kind, expires, secret = randomBytes(24).toString('base64url')) => ({ value: prefix + secret, row: { hash: hash(prefix + secret), kind, expires } });
@@ -22,11 +22,15 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
   }
   // A session for an account that sign-in has already chosen (see signin.js). The account is made the first time.
   async function open(userId, { phone, name, email }) {
-    const t = newToken('session', new Date(clock().getTime() + SESSION_DAYS * 864e5)), known = s => { s.user.name = name; if (email) s.user.email = email; return { out: null, tokens: [] }; };
+    const t = newToken('session', new Date(clock().getTime() + SESSION_DAYS * 864e5)), known = s => { s.user.name = name; s.user.email = email; return { out: null, tokens: [] }; };
     if (await store.change(userId, s => ({ ...known(s), tokens: [t.row] }))) return t.value;
     await store.createUser(userId === 'me' ? randomUUID() : userId, phone, t.row, clock()); await store.change(userId, known);
     if (net) for (const ev of await net.join(phone, net.address(userId))) await receive(userId, ev); // invites that were waiting for this number
     return t.value;
+  }
+  async function addEmail(userId, b) {
+    const u = (await store.load(userId))?.user; if (!u) throw fail(401, 'Please start again.');
+    const r = await auth.addEmail(b, net.address(userId), u.phone); if (r.email) await change(userId, s => { s.user.email = r.email; }); return r.email ? { ok: true } : r;
   }
   // Loads the account, lets fn change it, saves the changes.
   async function change(userId, fn) {
@@ -118,7 +122,7 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
   }
   async function me(userId) {
     const m = await store.me(userId);
-    return m && { phone: m.phone, voice: !!ai?.voice, bills: !!ai?.bill, history: m.history };
+    return m && { phone: m.phone, email: !!(await store.load(userId))?.user.email, voice: !!ai?.voice, bills: !!ai?.bill, history: m.history };
   }
   const books = s => ({ budgets: s.budgets, entries: s.entries, transfers: s.transfers });
   const dashboard = async w => ({ ...books(await store.load(w.userId)), expires: w.expires.toISOString() });
@@ -139,6 +143,6 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     const d = reportData(s, q, indian()), { makePdf } = await import('./report/pdf.js'); return { name: d.file, bytes: await makePdf(d, await fonts()) };
   }
   const signOut = value => store.dropToken(hash(String(value)));
-  const signIn = createSignIn({ owners, open, newId: randomUUID, otp });
-  return { signIn, open, whoIs, message, receive, flush, updates, posting, me, report, dashboard, edit, erase, signOut };
+  const auth = createSignIn({ owners, codes, send, open, newId: randomUUID });
+  return { signIn: auth.signIn, addEmail, open, whoIs, message, receive, flush, updates, posting, me, report, dashboard, edit, erase, signOut };
 }

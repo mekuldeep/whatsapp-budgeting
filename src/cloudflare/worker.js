@@ -5,7 +5,8 @@ import { createAI } from '../ai/index.js';
 import { createApi, sessionOf, bearerOf, failed } from '../http.js';
 import { createService, fail } from '../service.js';
 import { objectStore } from './store.js';
-import { createSignIn } from '../signin.js';
+import { createSignIn, issue, verify } from '../signin.js';
+import { mailer } from '../email.js';
 import regular from '../report/fonts/Mukta-Regular.ttf';
 import bold from '../report/fonts/Mukta-Bold.ttf';
 
@@ -20,7 +21,7 @@ export class Account extends DurableObject {
     super(ctx, env);
     const ai = createAI({ cloudflareAI: env.AI, claudeKey: env.ANTHROPIC_API_KEY, claudeModel: env.CLAUDE_MODEL || 'claude-haiku-5-5', sarvamKey: env.SARVAM_API_KEY, geminiKey: env.GEMINI_API_KEY, geminiModel: env.GEMINI_MODEL || 'gemini-3.5-flash-lite' });
     this.store = objectStore(ctx.storage);
-    const service = createService({ store: this.store, ai, aiDailyLimit: +env.AI_DAILY_LIMIT || 50, prefix: ctx.id.toString() + '_', shift: INDIA, net: network(env, ctx.id.toString()), fonts });
+    const service = createService({ store: this.store, ai, aiDailyLimit: +env.AI_DAILY_LIMIT || 50, prefix: ctx.id.toString() + '_', shift: INDIA, net: network(env, ctx.id.toString()), ...doors(env), fonts });
     this.service = service;
     this.api = createApi({ service, production: true });
   }
@@ -42,17 +43,26 @@ export class Account extends DurableObject {
 export class Phone extends DurableObject {
   async find() { return (await this.ctx.storage.get('account')) || null; }
   async hold(ev) { const w = (await this.ctx.storage.get('waiting')) || []; if (!w.some(x => x.id === ev.id)) await this.ctx.storage.put('waiting', [...w, ev].slice(-20)); }
-  // The account keeps a number or email until it is deleted. Returns the account that has it.
-  async claim(account) { const now = await this.ctx.storage.get('account'); if (!now) await this.ctx.storage.put('account', account); return now || account; }
+  async get() { const account = await this.ctx.storage.get('account'); return account ? { account, sure: !!(await this.ctx.storage.get('sure')) } : null; }
+  // The first account keeps it, unless that one has no proved email and the new one has. Returns the account that has it now.
+  async claim(account, sure = false) { const now = await this.get(); if (now && now.account !== account && !(sure && !now.sure)) return now.account; await this.ctx.storage.put({ account, sure: sure || !!now?.sure }); return account; }
+  // The one-time code of an email (see signin.js).
+  async start() { const { rec, ...r } = issue(await this.ctx.storage.get('code'), Date.now()); await this.ctx.storage.put('code', rec); return r; }
+  async check(typed) { const { rec, ...r } = verify(await this.ctx.storage.get('code'), typed, Date.now()); if (rec) await this.ctx.storage.put('code', rec); return r; }
+  async clear() { const { hash, ...rec } = (await this.ctx.storage.get('code')) || {}; await this.ctx.storage.put('code', rec); }
   async join(account) { if ((await this.claim(account)) !== account) return []; const w = (await this.ctx.storage.get('waiting')) || []; await this.ctx.storage.delete('waiting'); return w; }
-  async leave(account) { if ((await this.ctx.storage.get('account')) === account) await this.ctx.storage.delete('account'); }
+  async leave(account) { if ((await this.ctx.storage.get('account')) === account) await this.ctx.storage.delete(['account', 'sure']); }
 }
 function network(env, me) {
   const phone = p => env.PHONES.getByName(p);
   return { address: () => me, find: p => phone(p).find(), hold: (p, ev) => phone(p).hold(ev), join: (p, account) => phone(p).join(account), leave: (p, account) => phone(p).leave(account), send: (account, ev) => env.ACCOUNTS.get(env.ACCOUNTS.idFromString(account)).receive(ev) };
 }
 const owner = (env, key) => env.PHONES.getByName(key);
-const signIn = env => createSignIn({ otp: env.TEST_OTP, owners: { find: k => owner(env, k).find(), claim: (k, account) => owner(env, k).claim(account) }, newId: () => env.ACCOUNTS.newUniqueId().toString(), open: (id, who) => env.ACCOUNTS.get(env.ACCOUNTS.idFromString(id)).open(who) });
+const doors = env => ({ // what sign-in needs, both for visitors and for someone adding an email
+  send: mailer({ key: env.RESEND_API_KEY, from: env.MAIL_FROM, url: env.RESEND_URL || undefined }), owners: { get: k => owner(env, k).get(), claim: (k, account, sure) => owner(env, k).claim(account, sure) },
+  codes: { start: e => owner(env, 'email:' + e).start(), check: (e, typed) => owner(env, 'email:' + e).check(typed), clear: e => owner(env, 'email:' + e).clear() },
+});
+const signIn = env => createSignIn({ ...doors(env), newId: () => env.ACCOUNTS.newUniqueId().toString(), open: (id, who) => env.ACCOUNTS.get(env.ACCOUNTS.idFromString(id)).open(who) }).signIn;
 
 function objectFor(env, secret) {
   if (!secret || secret[ID] !== '_') return null;

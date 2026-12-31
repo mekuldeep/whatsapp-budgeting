@@ -7,11 +7,10 @@ import { createApi, HEADERS } from './http.js';
 const FILES = { '/': ['public/index.html', 'text/html'], '/dashboard': ['public/dashboard.html', 'text/html'], '/styles.css': ['public/styles.css', 'text/css'], '/engine.js': ['src/core/engine.js', 'text/javascript'], '/family.js': ['src/core/family.js', 'text/javascript'], '/report.js': ['src/core/report.js', 'text/javascript'] };
 for (const f of ['app', 'backend', 'dashboard', 'link', 'ui']) FILES[`/${f}.js`] = [`public/${f}.js`, 'text/javascript'];
 
-export function createHandler({ service, production = false }) {
-  const tries = new Map(); // wrong OTPs by address
+export function createHandler({ service, production = false, perAddress = 30 }) {
+  const tries = new Map(); // sign-in requests by address
   const limiter = ip => {
-    const t = tries.get(ip), live = t && t.until > Date.now();
-    return { allowed: !(live && t.n >= 10), wrong() { if (tries.size > 5000) tries.clear(); tries.set(ip, { n: (live ? t.n : 0) + 1, until: Date.now() + 6e5 }); } };
+    const now = Date.now(); let t = tries.get(ip); if (!t || t.until < now) { if (tries.size > 5000) tries.clear(); tries.set(ip, t = { n: 0, until: now + 6e5 }); } return ++t.n <= perAddress;
   };
   const api = createApi({ service, production, limiter });
   return async (req, res) => {

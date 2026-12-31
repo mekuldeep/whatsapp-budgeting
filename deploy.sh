@@ -30,16 +30,18 @@ fi
 say "3 of 4  Uploading the app"
 npx wrangler deploy
 
-say "4 of 4  AI keys (press Enter to skip any)"
+say "4 of 4  Keys (press Enter to skip any)"
 SET="$(npx wrangler secret list 2>/dev/null || true)"
 add_key() { # name, what it is for
   if grep -q "\"$1\"" <<<"$SET"; then echo "$1 is already set."; return; fi
   local KEY=""
   read -rsp "Paste $1, for $2 (hidden): " KEY || true; echo
-  KEY="$(tr -d '[:space:]' <<<"$KEY")"
+  [ "$1" = MAIL_FROM ] || KEY="$(tr -d '[:space:]' <<<"$KEY")"
   if [ -z "$KEY" ]; then echo "Skipped."; return; fi
   printf '%s' "$KEY" | npx wrangler secret put "$1"
 }
+add_key RESEND_API_KEY "sending the sign-in code by email (needed)"
+add_key MAIL_FROM "the sender of that email, such as Hisaab <hisaab@example.com>" 
 add_key ANTHROPIC_API_KEY "bills and unclear messages"
 add_key SARVAM_API_KEY "voice notes"
 add_key GEMINI_API_KEY "a free test of all three, used only where the keys above are missing"

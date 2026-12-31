@@ -18,7 +18,7 @@ async function body(req) {
   try { return JSON.parse(Buffer.concat(parts).toString() || '{}') || {}; } catch { throw fail(400, 'Bad request.'); }
 }
 
-// limiter(ip) -> { allowed, wrong() } slows down guessing of the OTP.
+// limiter(ip) -> false when one address signs in too often.
 export function createApi({ service, production = false, limiter }) {
   const cookie = (v, age) => `hisaab=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${production ? '; Secure' : ''}`;
   const json = (o, extra = {}) => new Response(JSON.stringify(o), { headers: { ...HEADERS, 'content-type': 'application/json', 'cache-control': 'no-store', ...extra } });
@@ -42,8 +42,8 @@ export function createApi({ service, production = false, limiter }) {
       return pdf(w, req);
     }
     if (at === 'POST /api/session') {
-      const b = await body(req), l = limiter?.(ip); if (l && !l.allowed) throw fail(429, 'Too many tries. Please wait 10 minutes.');
-      const r = await service.signIn(b, () => l?.wrong()); // without an OTP this only says what to ask next
+      const b = await body(req); if (limiter && !limiter(ip)) throw fail(429, 'Too many tries. Please wait a few minutes.');
+      const r = await service.signIn(b); // without a code this sends one
       return r.token ? json({ ok: true }, { 'set-cookie': cookie(r.token, 30 * 86400) }) : json(r);
     }
     if (path.startsWith('/api/dashboard')) {
@@ -53,10 +53,11 @@ export function createApi({ service, production = false, limiter }) {
       if (at === 'GET /api/dashboard') return json(await service.dashboard(w));
       if (at === 'POST /api/dashboard') { const b = await body(req); return json(await service.edit(w, b.op, b.data || {})); }
     }
-    if (['POST /api/message', 'DELETE /api/me', 'DELETE /api/session'].includes(at)) {
+    if (['POST /api/message', 'POST /api/email', 'DELETE /api/me', 'DELETE /api/session'].includes(at)) {
       const b = await body(req), w = await service.whoIs(sessionOf(req), 'session'); // asking for JSON also blocks forms on other sites
       if (!w) throw fail(401, 'Please start again.');
       if (at === 'POST /api/message') return json({ replies: await service.message(w.userId, b) });
+      if (at === 'POST /api/email') return json(await service.addEmail(w.userId, b));
       if (at === 'DELETE /api/me') await service.erase(w.userId); else await service.signOut(sessionOf(req));
       return json({ ok: true }, { 'set-cookie': cookie('', 0) });
     }

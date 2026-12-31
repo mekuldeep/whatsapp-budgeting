@@ -1,3 +1,5 @@
+import { issue, verify } from '../src/signin.js';
+import { mailer } from '../src/email.js';
 import { fonts } from '../src/report/fonts.js';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,25 +9,37 @@ const { pgStore } = await import('../src/store.js');
 const { createService } = await import('../src/service.js');
 const { createHandler, listen } = await import('../src/server.js');
 
-let db, server, url, n = 0, time = null, delay = 0, answer = {};
+const mails = []; let db, server, url, n = 0, time = null, delay = 0, answer = {};
 const wait = async () => { if (delay) await new Promise(r => setTimeout(r, delay)); if (answer.error) throw answer.error; return answer; };
 const ai = { text: wait, bill: wait, voice: wait };
 before(async () => {
   db = await openDb({ databaseUrl: process.env.TEST_DATABASE_URL, dataDir: 'memory://' }); await migrate(db); await migrate(db); // TEST_DATABASE_URL must point to an empty test database
-  const service = createService({ store: pgStore(db), ai, fonts, aiDailyLimit: 4, otp: '123456', clock: () => time || new Date() });
-  server = await listen(createHandler({ service }), 0); url = 'http://127.0.0.1:' + server.address().port;
+  const service = createService({ store: pgStore(db), ai, fonts, aiDailyLimit: 4, send: async (to, code) => { if (to.startsWith('bounce')) throw new Error('no such mailbox'); mails.push({ to, code }); }, clock: () => time || new Date() });
+  server = await listen(createHandler({ service, perAddress: 1e6 }), 0); url = 'http://127.0.0.1:' + server.address().port;
 });
 after(async () => { server.close(); server.closeAllConnections(); await db.close(); });
 const call = async (method, path, body, headers = {}) => { const r = await fetch(url + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }); return { status: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0], raw: r.headers.get('set-cookie'), ...(await r.json().catch(() => ({}))) }; };
-let numbers = 0; const login = (phone, more) => call('POST', '/api/session', { name: 'Tester', phone, otp: '123456', ...more });
-const user = async (phone = String(8000000000 + numbers++), more) => { const r = await login(phone, more); assert.equal(r.status, 200, JSON.stringify(r)); return { cookie: r.cookie }; };
+let numbers = 0; const step = (phone, more) => call('POST', '/api/session', { name: 'Tester', phone, email: phone + '@example.com', ...more }), codeFor = to => mails.findLast(m => m.to === to)?.code;
+// Signs in like a person does. The wait between two codes is skipped by clearing it.
+const user = async (phone = String(8000000000 + numbers++), more) => {
+  const email = (more?.email || phone + '@example.com').trim().toLowerCase(); await db.query('delete from codes where email = $1', [email]); const a = await step(phone, more); assert.equal(a.next, 'otp', JSON.stringify(a));
+  const r = await step(phone, { ...more, otp: codeFor(email) }); assert.equal(r.status, 200, JSON.stringify(r)); return { cookie: r.cookie };
+};
 const send = (h, m, id = 'message-' + n++) => call('POST', '/api/message', { id, ...(typeof m === 'string' ? { type: 'text', text: m } : m) }, h);
 const text = r => r.replies.map(x => x.text).join('\n');
 
-test('name and number are required, email is not, and then the OTP', async () => {
-  const p = '9000000000'; for (const more of [{ name: '' }, { name: '123' }, { name: undefined }, { phone: '12' }, { phone: '' }, { email: 'not an email' }]) assert.equal((await login(p, more)).status, 400, JSON.stringify(more));
-  const first = await login(p, { otp: undefined }); assert.equal(first.next, 'otp'); assert.equal(first.cookie, undefined); for (const otp of ['', '000000', '12345', null + '']) { const r = await login(p, { otp }); assert.equal(r.status, 403); assert.equal(r.cookie, undefined); }
-  assert.equal((await call('GET', '/api/me')).signedIn, false); assert.equal((await send({}, 'coffee 10')).status, 401); assert.match((await login(p, { email: '' })).raw, /HttpOnly; SameSite=Strict/);
+test('name, number and email are required, and then the code from the email', async () => {
+  const p = '9000000000', to = p + '@example.com'; for (const more of [{ name: '' }, { name: '123' }, { name: undefined }, { phone: '12' }, { phone: '' }, { email: '' }, { email: undefined }, { email: 'not an email' }, { email: 'a@b.com, c@d.com' }]) assert.equal((await step(p, more)).status, 400, JSON.stringify(more));
+  const n = mails.length, first = await step(p); assert.equal(first.next, 'otp'); assert.equal(first.cookie, undefined); assert.equal(mails.length, n + 1); assert.match(codeFor(to), /^\d{6}$/); assert.ok(!JSON.stringify(first).includes(codeFor(to)));
+  assert.equal((await step(p)).next, 'otp'); assert.equal(mails.length, n + 1); // asked again at once: the same code still works
+  const code = codeFor(to), bad = code === '000000' ? '000001' : '000000'; assert.equal((await step(p, { otp: bad })).status, 403); assert.equal((await step(p, { otp: '' })).status, 403); const ok = await step(p, { otp: code }); assert.match(ok.raw, /HttpOnly; SameSite=Strict/); assert.equal((await step(p, { otp: code })).status, 403); // works once
+  assert.equal((await call('GET', '/api/me')).signedIn, false); assert.equal((await send({}, 'coffee 10')).status, 401); assert.equal((await step('9000000009', { email: 'bounce@example.com' })).status, 502);
+  const [c] = await db.query('select body from codes where email = $1', [to]); assert.ok(!JSON.stringify(c).includes(code));
+});
+test('codes expire, stop after wrong tries and are not sent without limit', () => {
+  const t = 1e12, a = issue(null, t), bad = a.code === '000000' ? '000001' : '000000'; assert.equal(verify(a.rec, a.code, t + 9 * 60e3).state, 'ok'); assert.equal(verify(a.rec, a.code, t + 11 * 60e3).state, 'old'); assert.equal(verify(null, '123456', t).state, 'old');
+  let rec = a.rec; const got = []; for (let i = 0; i < 5; i++) { const r = verify(rec, bad, t); rec = r.rec; got.push(r.state); } assert.deepEqual(got, ['wrong', 'wrong', 'wrong', 'wrong', 'old']); assert.equal(verify(rec, a.code, t).state, 'old');
+  assert.ok(issue(a.rec, t + 1000).wait); let r = a; for (let i = 1; i < 5; i++) { r = issue(r.rec, t + i * 60e3); assert.ok(r.code); } assert.ok(issue(r.rec, t + 5 * 60e3).many); assert.ok(issue(r.rec, t + 62 * 60e3).code);
 });
 test('messages, budgets and undo are saved between requests', async () => {
   const u = await user(); assert.match(text(await send(u, 'Create a Coffee budget of 1000')), /Welcome[\s\S]*Budget created/); assert.match(text(await send(u, 'coffee 120.50')), /₹879.50 left/);
@@ -94,16 +108,25 @@ test('a PDF report opens only for the person it belongs to', async () => {
   const other = await get(b, f.q); assert.equal(other.status, 200); assert.ok(other.bytes.length < mine.bytes.length); // b sees only an empty report of their own
 });
 
-test('the same number or email opens the same chat', async () => {
+test('the same email opens the same chat, and a number alone never does', async () => {
   const a = await user('9111111111', { email: 'Ravi@Example.com ' }); await send(a, 'create a Food budget of 5000'); await send(a, 'lunch 200 upi'); const left = async h => text(await send(h, 'food budget'));
-  assert.match(await left(await user('+91 91111 11111')), /₹4,800 left/); assert.match(await left(await user('9111111112', { email: 'ravi@example.com' })), /₹4,800 left/); assert.ok((await call('GET', '/api/me', null, await user('9111111111'))).history.length >= 4);
-  const other = await user('9111111112'); assert.match(await left(other), /₹4,800 left/); // that number was new, so it now opens the same account too
-  const b = await user('9111111113'); assert.doesNotMatch(await left(b), /4,800/); assert.match(await left(await user('9111111113', { email: 'ravi@example.com' })), /₹4,800 left/); assert.doesNotMatch(await left(await user('9111111113')), /4,800/); // a number that has an account keeps it
+  assert.match(await left(await user('9111111111', { email: 'ravi@example.com' })), /₹4,800 left/); assert.match(await left(await user('9111111112', { email: 'ravi@example.com' })), /₹4,800 left/); assert.ok((await call('GET', '/api/me', null, a)).email === true);
+  const n = mails.length, other = await step('9111111111', { email: 'thief@example.com' }); assert.equal(other.status, 409); assert.equal(mails.length, n); assert.doesNotMatch(await left(await user('9111111113')), /4,800/);
   assert.equal((await call('DELETE', '/api/me', {}, a)).status, 200); assert.doesNotMatch(await left(await user('9111111111', { email: 'ravi@example.com' })), /4,800/);
+});
+test('an older account with no email can add one, and is not opened by its number', async () => {
+  const p = '9555555555', a = await user(p); await send(a, 'coffee 70 upi'); await db.query("update users set meta = meta #- '{user,email}' where phone = $1", [p]); await db.query("delete from owners where key = $1", ['email:' + p + '@example.com']); await db.query('update owners set sure = false where key = $1', [p]);
+  assert.equal((await call('GET', '/api/me', null, a)).email, false); await user('9555555556', { email: 'taken@example.com' }); assert.equal((await call('POST', '/api/email', { email: 'taken@example.com' }, a)).status, 409); assert.equal((await call('POST', '/api/email', { email: 'x@example.com' })).status, 401);
+  assert.equal((await call('POST', '/api/email', { email: 'kept@example.com' }, a)).next, 'otp'); assert.equal((await call('POST', '/api/email', { email: 'kept@example.com', otp: codeFor('kept@example.com') }, a)).status, 200); assert.equal((await call('GET', '/api/me', null, a)).email, true); assert.match(text(await send(await user(p, { email: 'kept@example.com' }), 'summary this month')), /₹70/);
+  const q = '9555555557', old = await user(q); await send(old, 'coffee 90 upi'); await db.query("delete from owners where key = $1", ['email:' + q + '@example.com']); await db.query('update owners set sure = false where key = $1', [q]); assert.match(text(await send(await user(q, { email: 'new@example.com' }), 'summary this month')), /No spending/);
 });
 test('the name from sign-in is used on invites, and family still reaches someone who signs in again', async () => {
   const p = '9333333333', press = (h, r, title) => send(h, { type: 'action', action: r.replies.flatMap(z => z.buttons || []).find(z => z.title === title).id }), notes = async h => (await call('GET', '/api/updates?after=0', null, h)).notes;
   const me = await user('9444444444', { name: 'Rahul' }), r = await send(me, 'add my brother ' + p); await press(me, r, 'Send invite'); const bro = await user(p); const inv = (await notes(bro))[0]; assert.match(inv.replies[0].text, /\*Rahul\*[\s\S]*wants to add you/); await press(bro, inv, 'Accept');
   const again = await user(p); await send(me, 'rent 10000 upi'); await press(me, await send(me, 'split 10000 rent with brother'), 'Yes, send'); assert.match((await notes(again)).at(-1).replies[0].text, /shared an expense with you: rent/);
 });
-test('guessing the OTP is slowed down', async () => { let last; for (let i = 0; i < 12; i++) last = await login('9222222222', { otp: String(500000 + i) }); assert.equal(last.status, 429); });
+test('the email goes to Resend in the right shape, and one address cannot sign in endlessly', async () => {
+  let got; const m = mailer({ key: 'k', from: 'Hisaab <hisaab@example.com>' }, async (u, o) => { got = { u, ...o, body: JSON.parse(o.body) }; return new Response('{}'); }); await m('a@example.com', '012345'); assert.equal(got.u, 'https://api.resend.com/emails'); assert.equal(got.headers.authorization, 'Bearer k'); assert.deepEqual(got.body.to, ['a@example.com']); assert.match(got.body.text, /012345/); assert.match(got.body.html, /012345/);
+  await assert.rejects(mailer({ key: 'k', from: 'x' }, async () => new Response('{"name":"validation_error"}', { status: 403 }))('a@example.com', '1'), /403: validation_error/); assert.equal(mailer({ key: '', from: 'x' }), undefined);
+  const s2 = await listen(createHandler({ service: { signIn: async () => ({ next: 'otp' }) }, perAddress: 3 }), 0), out = []; for (let i = 0; i < 5; i++) out.push((await fetch('http://127.0.0.1:' + s2.address().port + '/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status); assert.deepEqual(out, [200, 200, 200, 429, 429]); s2.close(); s2.closeAllConnections();
+});

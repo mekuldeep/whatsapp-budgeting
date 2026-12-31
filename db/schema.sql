@@ -42,7 +42,10 @@ create table if not exists messages (
 );
 create index if not exists messages_seq on messages (user_id, seq);
 create table if not exists owners ( -- web sign-in: the account that a number, or "email:" and an address, opens
-  key text primary key, account uuid not null
+  key text primary key, account uuid not null, sure boolean not null default false
+);
+create table if not exists codes ( -- one-time sign-in codes: a salted hash, wrong tries and when codes were sent
+  email text primary key, body jsonb not null default '{}'
 );
 create table if not exists waiting ( -- family invites for a number that has no account yet
   phone text not null, id text not null, body jsonb not null, at timestamptz not null default now(), primary key (phone, id)
@@ -65,3 +68,4 @@ alter table tokens enable row level security;
 alter table ai_usage enable row level security;
 alter table waiting enable row level security;
 alter table owners enable row level security;
+alter table codes enable row level security;

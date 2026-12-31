@@ -1,6 +1,7 @@
 // All reading and saving in Postgres: turns rows into the engine's state and saves back only what changed.
 // src/cloudflare/store.js does the same jobs on Cloudflare.
 import { newState } from './core/engine.js';
+import { issue, verify } from './signin.js';
 
 const byId = l => new Map(l.map(x => [x.id, x]));
 export async function loadState(q, userId, lock) {
@@ -75,8 +76,15 @@ export function pgStore(db) {
     notes: (userId, after) => db.query("select seq::int as seq, replies, created_at as at from messages where user_id = $1 and seq > $2 and body->>'type' = 'note' order by seq limit 50", [userId, after]),
     // Which account a number or an email opens.
     owners: {
-      find: async key => (await db.query('select account from owners where key = $1', [key]))[0]?.account || null,
-      claim: async (key, account) => (await db.query('insert into owners (key, account) values ($1,$2) on conflict (key) do update set key = excluded.key returning account', [key, account]))[0].account,
+      get: async key => (await db.query('select account, sure from owners where key = $1', [key]))[0] || null,
+      claim: async (key, account, sure = false) => (await db.query(`insert into owners (key, account, sure) values ($1,$2,$3) on conflict (key) do update set
+        account = case when excluded.sure and not owners.sure then excluded.account else owners.account end, sure = owners.sure or (excluded.sure and true) returning account`, [key, account, sure]))[0].account,
+    },
+    // The one-time code of each email (see signin.js).
+    codes: {
+      start: email => db.tx(async q => { await q('insert into codes (email) values ($1) on conflict do nothing', [email]); const [c] = await q('select body from codes where email = $1 for update', [email]), { rec, ...r } = issue(c.body, Date.now()); await q('update codes set body = $2::jsonb where email = $1', [email, JSON.stringify(rec)]); return r; }),
+      check: (email, typed) => db.tx(async q => { const [c] = await q('select body from codes where email = $1 for update', [email]), { rec, ...r } = verify(c?.body, typed, Date.now()); if (c) await q('update codes set body = $2::jsonb where email = $1', [email, JSON.stringify(rec)]); return r; }),
+      clear: email => db.query("update codes set body = body - 'hash' where email = $1", [email]),
     },
     // How accounts reach each other.
     net: {

@@ -1,5 +1,5 @@
 import * as backend from './backend.js';
-import { $, esc, el, move, grow, calm, toast } from './ui.js';
+import { $, esc, el, move, grow, calm, toast, form } from './ui.js';
 
 const { api } = backend, wait = ms => new Promise(r => setTimeout(r, ms));
 let me = null, queue = Promise.resolve(), last = '', day = '', tail = null;
@@ -177,19 +177,32 @@ function sampleBill() {
 
 /* account */
 // Sign in: name, number and email first, then the OTP.
-let ask = false;
+let ask = false, soon = null;
+function countdown(b) { // a new code can be asked for after 45 seconds
+  clearInterval(soon); let left = 45; const tick = () => { b.disabled = left > 0; b.textContent = left > 0 ? `Send a new code in ${left}s` : 'Send a new code'; if (left-- <= 0) clearInterval(soon); }; tick(); soon = setInterval(tick, 1000);
+}
+const mine = () => ({ name: $('f-name1').value, phone: $('f-num').value, email: $('f-mail').value });
 function step(otp) {
-  ask = otp; $('step1').hidden = otp; $('step2').hidden = $('join-back').hidden = !otp; $('f-otp').value = ''; $('joinForm').querySelector('.err').textContent = ''; $('join-go').textContent = otp ? 'Sign in' : 'Continue';
-  $('otpHint').textContent = backend.demo ? 'This is a practice page. The OTP is 123456.' : `For ${$('f-num').value.trim()}. No SMS is sent yet, so use the test OTP from the team.`; (otp ? $('f-otp') : $('f-name1')).focus();
+  ask = otp; $('step1').hidden = otp; $('step2').hidden = $('join-back').hidden = $('join-again').hidden = !otp; $('f-otp').value = ''; $('joinForm').querySelector('.err').textContent = ''; $('join-go').textContent = otp ? 'Sign in' : 'Continue';
+  $('otpHint').textContent = backend.demo ? 'This is a practice page, so no email is sent. The OTP is 123456.' : `We sent a 6-digit code to ${$('f-mail').value.trim()}. If you don't see it, look in Spam.`; (otp ? $('f-otp') : $('f-name1')).focus(); if (otp) countdown($('join-again'));
 }
 $('join-back').onclick = () => step(false);
+$('join-again').onclick = async () => { const err = $('joinForm').querySelector('.err'); err.textContent = ''; $('join-again').disabled = true; try { await api('POST', '/api/session', mine()); step(true); toast('A new code was sent.'); } catch (x) { err.textContent = x.message; $('join-again').disabled = false; } };
 $('joinForm').onsubmit = async e => {
   e.preventDefault(); const err = $('joinForm').querySelector('.err'), go = $('join-go'), name = go.textContent; if (go.disabled) return; err.textContent = '';
-  const otp = $('f-otp').value.trim(); if (ask && !/^\d{6}$/.test(otp)) return void (err.textContent = 'Type the 6-digit OTP.');
+  const otp = $('f-otp').value.replace(/\s/g, ''); if (ask && !/^\d{6}$/.test(otp)) return void (err.textContent = 'Type the 6-digit OTP.');
   go.disabled = true; go.textContent = 'Please wait…';
-  try { const r = await api('POST', '/api/session', { name: $('f-name1').value, phone: $('f-num').value, email: $('f-mail').value, ...(ask && { otp }) }); go.textContent = name; if (r.next) step(true); else { await start(); step(false); if (!$('chat').hidden) $('text').focus(); } }
+  try { const r = await api('POST', '/api/session', { ...mine(), ...(ask && { otp }) }); go.textContent = name; if (r.next) step(true); else { await start(); step(false); if (!$('chat').hidden) $('text').focus(); } }
   catch (x) { go.textContent = name; err.textContent = x.message; if (ask) { $('f-otp').value = ''; $('f-otp').focus(); } } finally { go.disabled = false; }
 };
+// Accounts made before emails were asked: adding one lets the person open this same chat again.
+function emailForm() {
+  let sent = ''; const f = form('Add your email to keep this chat', `<p class="sub" style="margin-bottom:14px">Hisaab now signs you in with your email. Add it here, and you can open this same chat on any phone or computer.</p><label>Email<input id="f-mail2" name="email" type="email" autocomplete="email" maxlength="120" required></label><label data-code hidden>OTP from the email<input id="f-otp2" class="pin" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>`, 'Send code', async x => {
+    const email = x.email.value.trim(), otp = x.otp.value.replace(/\s/g, '');
+    if (sent !== email) { await api('POST', '/api/email', { email }); sent = email; f.querySelector('[data-code]').hidden = false; f.querySelector('.primary').textContent = 'Save email'; x.otp.focus(); return `We sent a code to ${email}.`; }
+    if (!/^\d{6}$/.test(otp)) return 'Type the 6-digit OTP.'; await api('POST', '/api/email', { email, otp }); toast('Email saved. Use it to open this chat again.');
+  }); $('dlg').className = '';
+}
 async function signOut() { await api('DELETE', '/api/session', {}); location.reload(); }
 $('useSample').onclick = async () => { await api('POST', '/api/session', { sample: true }); await start(); };
 // Phones slide the keyboard over the page, so the chat shrinks to the part that is still visible.
@@ -220,6 +233,7 @@ async function start() {
     if (h.body.type === 'action') { const id = h.body.action, o = [...$('thread').querySelectorAll('.opts')].findLast(x => x.querySelector(`[data-a="${CSS.escape(id)}"]`) || (x.dataset.ids && JSON.parse(x.dataset.ids).includes(id))); if (o) lock(o, o.querySelector(`[data-a="${CSS.escape(id)}"]`) || o.firstChild); }
     if (h.body.type !== 'note') addMine(h.body, h.at); h.replies.forEach(r => addReply(r, h.at)); }
   seen = Math.max(0, ...me.history.map(h => h.seq || 0)); watch();
+  if (me.email === false && !backend.demo) emailForm();
   if (!me.history.length) $('thread').append(el(`<div class="opts starters">${STARTERS.map(t => `<button data-x="${esc(t)}">${esc(t)}</button>`).join('')}</div>`));
   toEnd(); requestAnimationFrame(() => toEnd());
 }

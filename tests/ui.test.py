@@ -15,7 +15,8 @@ async def main():
             await g.goto('http://localhost:8137/'); await g.wait_for_selector('#join:not([hidden])')
             await g.wait_for_timeout(3800); await g.screenshot(path='/tmp/u1.png')
             await g.fill('#f-num', '9000000000'); await g.click('#join .primary'); assert await g.locator('#step1').is_visible()  # the name is required
-            await g.fill('#f-name1', 'Kuldeep'); await g.screenshot(path='/tmp/otp1.png'); await g.click('#join .primary'); await g.wait_for_selector('#step2:not([hidden])')
+            await g.fill('#f-name1', 'Kuldeep'); await g.click('#join .primary'); assert await g.locator('#step1').is_visible()  # and so is the email
+            await g.fill('#f-mail', 'kuldeep@example.com'); await g.screenshot(path='/tmp/otp1.png'); await g.click('#join .primary'); await g.wait_for_selector('#step2:not([hidden])')
             await g.fill('#f-otp', '111111'); await g.click('#join .primary'); await g.wait_for_selector('.err:has-text("not right")'); await g.screenshot(path='/tmp/otp2.png'); await g.fill('#f-otp', '123456'); await g.click('#join .primary'); await g.wait_for_selector('.starters')
             async def say(t, want):
                 await g.fill('#text', t); await g.press('#text', 'Enter'); await g.wait_for_selector(f'#thread .bot:has-text("{want}")')
@@ -48,7 +49,7 @@ async def main():
             await d.set_viewport_size({'width': 390, 'height': 780}); await d.wait_for_timeout(900); await d.screenshot(path='/tmp/u4.png'); assert await d.evaluate('document.documentElement.scrollWidth <= innerWidth')
             await d.fill('#q', 'samosa'); await d.wait_for_selector('#list .er:has-text("UPI")'); await d.click('#list .er button'); await d.select_option('#f-pay', 'cash'); await d.screenshot(path='/tmp/y3.png'); await d.click('dialog .primary'); await d.wait_for_selector('#list .er:has-text("Cash")')
             await d.reload(); await d.wait_for_selector('.bw .br')
-            o = await b.new_context(viewport={'width': 390, 'height': 780}); y = await o.new_page(); await y.goto('http://localhost:8137/'); await y.fill('#f-name1', 'Kuldeep'); await y.fill('#f-num', '9000000000'); await y.screenshot(path='/tmp/otp3.png'); await y.click('#join .primary'); await y.wait_for_selector('#step2:not([hidden])'); await y.screenshot(path='/tmp/otp4.png')
+            o = await b.new_context(viewport={'width': 390, 'height': 780}); y = await o.new_page(); await y.goto('http://localhost:8137/'); await y.fill('#f-name1', 'Kuldeep'); await y.fill('#f-num', '9000000000'); await y.fill('#f-mail', 'kuldeep@example.com'); await y.screenshot(path='/tmp/otp3.png'); await y.click('#join .primary'); await y.wait_for_selector('#step2:not([hidden])'); await y.screenshot(path='/tmp/otp4.png')
             await y.fill('#f-otp', '123456'); await y.click('#join .primary'); await y.wait_for_selector('#thread .bot:has-text("private dashboard link")'); await y.fill('#text', 'sign out'); await y.press('#text', 'Enter'); await y.wait_for_selector('#step1:visible'); await o.close()
             x = await c.new_page(); await x.goto('http://localhost:8137/dashboard#not-a-real-link'); await x.wait_for_selector('h1:has-text("expired")')
             await say('transfer budget', 'which budget'); await g.click('#thread .opts:last-child button'); await g.wait_for_timeout(500); await g.screenshot(path='/tmp/w3.png'); await g.click('.sheet [data-id]'); await g.wait_for_selector('#thread .bot:has-text("to where")')
