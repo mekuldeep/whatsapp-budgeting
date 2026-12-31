@@ -28,7 +28,7 @@ export function createSignIn({ codes, owners, send, open, newId }) {
   async function ask(email) {
     if (!send) throw fail(503, 'Email sign-in is not set up yet.');
     const r = await codes.start(email); if (r.many) throw fail(429, 'Too many codes were sent to this email. Please try again in an hour.');
-    if (r.code) try { await send(email, r.code); } catch (e) { console.error('Sign-in email failed:', e.message); await codes.clear(email); throw fail(502, 'The email could not be sent. Check the address and try again.'); }
+    if (r.code) try { await send(email, r.code); } catch (e) { console.error('Sign-in email failed:', e.message); await codes.clear(email); throw e.address ? fail(400, 'The email could not be sent. Check the address and try again.') : fail(502, 'We cannot send codes right now. Your details are fine. Please try again later.'); }
     return { next: 'otp' };
   }
   async function prove(email, typed) {

@@ -128,7 +128,7 @@ test('the name from sign-in is used on invites, and family still reaches someone
 });
 test('the email goes to Resend in the right shape, and one address cannot sign in endlessly', async () => {
   let got; const m = mailer({ key: 'k', from: 'Hisaab <hisaab@example.com>' }, async (u, o) => { got = { u, ...o, body: JSON.parse(o.body) }; return new Response('{}'); }); await m('a@example.com', '012345'); assert.equal(got.u, 'https://api.resend.com/emails'); assert.equal(got.headers.authorization, 'Bearer k'); assert.deepEqual(got.body.to, ['a@example.com']); assert.match(got.body.text, /012345/); assert.match(got.body.html, /012345/);
-  await assert.rejects(mailer({ key: 'k', from: 'x' }, async () => new Response('{"name":"validation_error"}', { status: 403 }))('a@example.com', '1'), /403: validation_error/); assert.equal(mailer({ key: '', from: 'x' }), undefined);
+  await assert.rejects(mailer({ key: 'k', from: 'x' }, async () => new Response('{"name":"validation_error","message":"The x.com domain is not verified, ask me@x.com"}', { status: 403 }))('a@example.com', '1'), e => /403 validation_error: The x.com domain is not verified, ask \(email\)/.test(e.message) && !e.address); assert.equal(mailer({ key: '', from: 'x' }), undefined);
   const s2 = await listen(createHandler({ service: { signIn: async () => ({ next: 'otp' }) }, perAddress: 3 }), 0), out = []; for (let i = 0; i < 5; i++) out.push((await fetch('http://127.0.0.1:' + s2.address().port + '/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status); assert.deepEqual(out, [200, 200, 200, 429, 429]); s2.close(); s2.closeAllConnections();
 });
 
