@@ -34,10 +34,10 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
   }
   // Loads the account, lets fn change it, saves the changes.
   async function change(userId, fn) {
-    const now = indian(), stamp = now.toISOString();
+    const now = indian();
     const r = await store.change(userId, s => {
       const out = fn(s, now); posting.set(userId, s.outbox?.length || 0);
-      if (shift) for (const x of [...s.entries, ...s.transfers]) if (x.at === stamp) x.at = new Date(now.getTime() - shift).toISOString();
+      if (shift) for (const x of [...s.entries, ...s.transfers]) { const at = Date.parse(x.at); if (at > clock().getTime() + 60000) x.at = new Date(at - shift).toISOString(); } // anything "in the future" still has Indian clock time
       return { out, tokens: s.links.splice(0).map(l => newToken('dashboard', new Date(l.exp - shift), l.token).row) };
     });
     if (!r) throw fail(401, 'Please start again.');

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { issue, verify } from '../src/signin.js';
 import { mailer } from '../src/email.js';
 import { fonts } from '../src/report/fonts.js';
@@ -129,4 +130,10 @@ test('the email goes to Resend in the right shape, and one address cannot sign i
   let got; const m = mailer({ key: 'k', from: 'Hisaab <hisaab@example.com>' }, async (u, o) => { got = { u, ...o, body: JSON.parse(o.body) }; return new Response('{}'); }); await m('a@example.com', '012345'); assert.equal(got.u, 'https://api.resend.com/emails'); assert.equal(got.headers.authorization, 'Bearer k'); assert.deepEqual(got.body.to, ['a@example.com']); assert.match(got.body.text, /012345/); assert.match(got.body.html, /012345/);
   await assert.rejects(mailer({ key: 'k', from: 'x' }, async () => new Response('{"name":"validation_error"}', { status: 403 }))('a@example.com', '1'), /403: validation_error/); assert.equal(mailer({ key: '', from: 'x' }), undefined);
   const s2 = await listen(createHandler({ service: { signIn: async () => ({ next: 'otp' }) }, perAddress: 3 }), 0), out = []; for (let i = 0; i < 5; i++) out.push((await fetch('http://127.0.0.1:' + s2.address().port + '/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status); assert.deepEqual(out, [200, 200, 200, 429, 429]); s2.close(); s2.closeAllConnections();
+});
+
+test('times are saved correctly where the server clock is not Indian, also after a slow AI answer', async () => {
+  const id = randomUUID(), s = createService({ store: pgStore(db), ai: { text: async () => { await new Promise(r => setTimeout(r, 30)); return { intent: 'expense', items: [{ item: 'petrol', amount: 300, cat: 'Transport' }] }; } }, shift: 5.5 * 3600e3 });
+  await s.open(id, { phone: '9666666666', name: 'A', email: 'shift@example.com' }); await s.message(id, { id: 'shift-0001', type: 'text', text: 'coffee 20 upi' }); await s.message(id, { id: 'shift-0002', type: 'text', text: 'gaadi me tel dalwaya aaj' });
+  const rows = await db.query('select item, at from entries where user_id = $1', [id]); assert.equal(rows.length, 2, JSON.stringify(rows)); for (const r of rows) assert.ok(Math.abs(new Date(r.at) - Date.now()) < 60e3, r.item + ' ' + r.at);
 });
