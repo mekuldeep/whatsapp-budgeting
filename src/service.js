@@ -132,6 +132,7 @@ export function createService({ store, ai, aiDailyLimit = 50, clock = () => new 
     if (c.many) throw fail(429, 'Too many messages. Please wait a minute.');
     try {
       const replies = E.compact(await run(userId, m)).map(r => (r.link?.token ? { ...r, link: { ...r.link, token: prefix + r.link.token } } : r));
+      if (!replies.length) replies.push({ text: 'Something went wrong and I have no answer to that. Please send it again.' }); // the chat never stays silent
       await flush(userId);
       await store.finish(userId, m.id, replies.map(({ link, ...r }) => (link ? { ...r, link: { title: link.title, old: true } } : r)));
       return replies;
